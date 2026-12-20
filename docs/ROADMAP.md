@@ -76,6 +76,15 @@ Whichever lands second rebases.
   level breakpoints, follow-along view while playing; maps onto `.build` `level_interval` on export (Sonnet, needs B, C).
 - **E+ Hover stat change** (user priority 3): the hover tooltip already shows the node and the path to it; add the
   total stat change of allocating that path (or refunding), as part of package E (Sonnet).
+- **O Node suggestions** (optional, off by default, no AI; drop it if it can't be made reliable):
+  - *Stage 1, affinity:* read the stat ids of allocated nodes (RePoE gives numeric stat ids per node), weight them into
+    a build profile (e.g. projectile damage, attack speed, Whirlwind-related), score reachable nodes by profile match
+    per point spent, suggest the top few with the reason ("matches projectile damage, 2 points away"). Deterministic
+    and explainable, but it only says a node *fits*, not that it's *strongest*.
+  - *Stage 2, node power:* once the calc engine (J) exists, compute DPS/EHP with and without each candidate path and
+    rank by gain per point, like PoB's power heatmap. Trust comes from checking the engine against headless PoB2 on a
+    set of reference builds (PoB2 is community-checked against the game); show "unsupported mechanic" instead of a
+    number when the engine doesn't model something (Opus).
 - **L Jewels**: socket jewels into jewel sockets, radius jewels, and the hidden sockets that only a special jewel
   reveals (the "Sinister" sockets, ids `voices_jewel_slot*`, and "Zarokh's Gift"). The loader currently drops those
   hidden sockets; switch it to keep them with a "revealed by jewel" flag and show them once the unlocking jewel is
