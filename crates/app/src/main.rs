@@ -5,12 +5,14 @@
 //!              [--dump <out.json>]
 //! ```
 //! By default the tree and art are read from a local clone of GGG's export
-//! at `data/upstream/poe2-skilltree-export`; without it, a synthetic tree is
-//! generated.
+//! at `data/upstream/poe2-skilltree-export`, else from a per-user cache that is
+//! downloaded from GGG's GitHub on first run; failing that, a synthetic tree.
 
 mod art;
 mod bench;
 mod compare;
+#[cfg(not(target_arch = "wasm32"))]
+mod data_fetch;
 mod focus;
 mod levelling;
 mod presets;
@@ -51,6 +53,7 @@ mod native {
         data: Option<PathBuf>,
         tree: Option<PathBuf>,
         dump: Option<PathBuf>,
+        fetch_tree: Option<PathBuf>,
         synthetic: bool,
         params: SyntheticParams,
     }
@@ -60,6 +63,7 @@ mod native {
             data: None,
             tree: None,
             dump: None,
+            fetch_tree: None,
             synthetic: false,
             params: SyntheticParams::default(),
         };
@@ -70,6 +74,7 @@ mod native {
                 "--data" => args.data = Some(value()?.into()),
                 "--tree" => args.tree = Some(value()?.into()),
                 "--dump" => args.dump = Some(value()?.into()),
+                "--fetch-tree" => args.fetch_tree = Some(value()?.into()),
                 "--synthetic" => args.synthetic = true,
                 "--rings" => {
                     args.synthetic = true;
@@ -100,10 +105,15 @@ mod native {
             println!("wrote {} nodes to {}", raw.nodes.len(), out.display());
             return Ok(());
         }
-        let data_dir = args
-            .data
-            .clone()
-            .unwrap_or_else(|| PathBuf::from(DEFAULT_DATA_DIR));
+        if let Some(dest) = args.fetch_tree.clone() {
+            return data_fetch::run_window(dest);
+        }
+        let data_dir = match args.data.clone() {
+            Some(d) => d,
+            None if args.synthetic || args.tree.is_some() => PathBuf::from(DEFAULT_DATA_DIR),
+            None => data_fetch::resolve(DEFAULT_DATA_DIR)
+                .unwrap_or_else(|| PathBuf::from(DEFAULT_DATA_DIR)),
+        };
         let _ = share::DATA_DIR.set(data_dir.clone());
         let (source, assets): (Box<dyn TreeSource>, Option<PathBuf>) = if let Some(path) = args.tree
         {

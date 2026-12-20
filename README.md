@@ -5,9 +5,18 @@ drawn from GGG's official tree export with GGG's own art.
 
 > This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
 
+## Download
+
+Grab `Ariadne-<version>-windows-x64.zip` from the repository's **Releases** page, unzip it and run `Ariadne.exe`.
+GGG's tree export has no licence, so it is not shipped: the first launch downloads it from GGG's GitHub (about 8 MB)
+into `%LOCALAPPDATA%\Ariadne\tree\<tag>`. Later launches start instantly and work offline. If you are offline on first
+launch, the download window shows an error with a Retry button.
+
+The exe is unsigned, so Windows SmartScreen may warn: click **More info → Run anyway**.
+
 ## Tree data
 
-The app reads GGG's official export from `data/upstream/poe2-skilltree-export` (not committed: it has no licence).
+Developers: the app reads GGG's official export from `data/upstream/poe2-skilltree-export` if present (not committed: it has no licence), else from the download cache above.
 Get it once with:
 
 ```powershell
