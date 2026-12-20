@@ -26,6 +26,9 @@ Being much faster than the planner websites is the main reason Ariadne exists. E
 - **Memory:** under 300 MB.
 - **Rules:** no per-frame heap allocation in the paint loop, nothing per frame that is O(all nodes) when an index can
   answer it, heavy work precomputed or cached. A package that regresses these numbers isn't done.
+- **Trade-offs:** a feature that brings real value may cost a little (a fraction of a millisecond per frame, a few
+  milliseconds on an action), as long as it's measured, stated in the package report and stays inside the budget.
+  Never a cost the user can feel: no stalls, no multi-second waits, nothing that drops below the refresh rate.
 - When plain egui shapes stop being enough, switch the tree to an `egui_wgpu` paint callback with instanced sprite quads
   and a cached edge mesh. The crate layout already allows that.
 
