@@ -9,6 +9,11 @@
 //! generated.
 
 mod art;
+mod bench;
+mod focus;
+mod presets;
+mod rules;
+mod search;
 mod view;
 
 use std::collections::VecDeque;
@@ -21,6 +26,8 @@ use view::{Backdrop, Event, Mark, TreeView};
 use web_time::Instant;
 
 use art::Art;
+use focus::Focus;
+use search::{Search, SearchIndex};
 
 pub const DEFAULT_DATA_DIR: &str = "data/upstream/poe2-skilltree-export";
 
@@ -98,14 +105,14 @@ mod native {
 
         let options = eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
-                .with_title("PoE2 Planner")
+                .with_title("Ariadne")
                 .with_inner_size([1400.0, 900.0]),
             renderer: eframe::Renderer::Wgpu,
             ..Default::default()
         };
         let describe = source.describe();
         eframe::run_native(
-            "PoE2 Planner",
+            "Ariadne",
             options,
             Box::new(move |cc| {
                 let art = match &assets {
@@ -162,6 +169,9 @@ struct PlannerApp {
     class: u32,
     alloc: Allocation,
     view: TreeView,
+    search: Search,
+    search_index: SearchIndex,
+    focus: Focus,
     marks: Vec<Mark>,
     marked: Vec<NodeIdx>,
     preview_for: Option<NodeIdx>,
@@ -169,6 +179,7 @@ struct PlannerApp {
     preview_version: u64,
     frames: VecDeque<Instant>,
     continuous: bool,
+    bench: Option<bench::Bench>,
     status: String,
 }
 
@@ -187,6 +198,8 @@ impl PlannerApp {
         let start = tree.class_start(class).unwrap_or(0);
         let alloc = Allocation::new(&tree, start);
         let view = TreeView::new(&tree);
+        let search_index = SearchIndex::new(&tree);
+        let focus = Focus::new(&tree);
         let marks = vec![Mark::None; tree.nodes.len()];
         let backdrops = backdrops(&tree, class);
         Self {
@@ -199,6 +212,9 @@ impl PlannerApp {
             class,
             alloc,
             view,
+            search: Search::default(),
+            search_index,
+            focus,
             marks,
             marked: Vec::new(),
             preview_for: None,
@@ -206,6 +222,7 @@ impl PlannerApp {
             preview_version: u64::MAX,
             frames: VecDeque::new(),
             continuous: false,
+            bench: bench::Bench::from_env(),
             status: String::new(),
         }
     }
@@ -440,12 +457,23 @@ impl eframe::App for PlannerApp {
         self.art.poll(ctx);
         let fps = self.fps();
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
+        egui::Panel::top("search").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                if let Some(n) = self.search.ui(ui, &self.tree, &self.search_index) {
+                    self.view.focus(self.tree.node(n).pos);
+                }
+                ui.separator();
+                self.focus.ui(ui);
+            });
+        });
+        self.focus.side_panel(ui, &self.tree, &self.search_index);
+        self.focus.update(&self.tree, &self.search, &self.search_index);
 
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
             // The preview reflects the previous frame's hover; it is recomputed
             // below if the hover changed, so it lags at most one frame.
             let (response, event) =
-                self.view.show(ui, &self.tree, &self.alloc, &self.marks, &self.art, &self.backdrops);
+                self.view.show(ui, &self.tree, &self.alloc, &self.marks, &self.focus.look, &self.art, &self.backdrops);
             match event {
                 Some(Event::Allocate(n)) => {
                     match self.alloc.try_allocate(&self.tree, n) {
@@ -459,6 +487,7 @@ impl eframe::App for PlannerApp {
                     self.status.clear();
                     self.alloc_version += 1;
                 }
+                Some(Event::Hide(n, group)) => self.focus.toggle_hidden(n, group),
                 None => {}
             }
             let changed = self.view.hovered != self.preview_for || self.preview_version != self.alloc_version;
@@ -490,6 +519,23 @@ impl eframe::App for PlannerApp {
         }
         for e in self.art.errors.drain(..) {
             eprintln!("art: {e}");
+        }
+        if self.bench.is_some() {
+            let cpu = frame.info().cpu_usage.unwrap_or(0.0) * 1000.0;
+            let step = self.bench.as_mut().map(|b| b.tick(cpu, self.view.stats.paint_ms));
+            match step {
+                Some(bench::Step::Begin { fit, query }) => {
+                    if fit {
+                        self.view.fit();
+                    } else if let Some(start) = self.tree.class_start(self.class) {
+                        self.view.focus(self.tree.node(start).pos);
+                    }
+                    self.search.query = query.to_owned();
+                }
+                Some(bench::Step::Done) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                _ => {}
+            }
+            ctx.request_repaint();
         }
         if self.continuous {
             ctx.request_repaint();

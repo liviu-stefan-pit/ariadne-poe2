@@ -134,6 +134,13 @@ impl Art {
         Some(Sprite { tex: level_for(&a.levels, zoom).id(), uv, size: px * WORLD_PER_PX })
     }
 
+    /// Zoom-independent part of a sprite: UV rect and size in tree units.
+    /// Lets callers cache the lookup and pair it with [`Art::texture`] per frame.
+    pub fn frame_data(&self, atlas: &str, key: &str) -> Option<(Rect, Vec2)> {
+        let &(uv, px) = self.atlases.get(atlas)?.frames.get(key)?;
+        Some((uv, px * WORLD_PER_PX))
+    }
+
     /// Whole-texture handle (for repeating tiles).
     pub fn texture(&self, atlas: &str, zoom: f32) -> Option<TextureId> {
         Some(level_for(&self.atlases.get(atlas)?.levels, zoom).id())
