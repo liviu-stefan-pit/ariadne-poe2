@@ -71,6 +71,8 @@ pub struct Search {
     pub cursor: usize,
     pub version: u64,
     applied: String,
+    /// True once an explicit Enter/arrow jumped to `results[cursor]`.
+    jumped: bool,
     want_focus: bool,
 }
 
@@ -110,9 +112,9 @@ impl Search {
             self.applied.clone_from(&self.query);
             self.results = index.matches(tree, &self.query);
             self.cursor = 0;
+            self.jumped = false;
             self.version += 1;
-            // Jump to the first hit as the user types.
-            jump = self.results.first().copied();
+            // Typing only highlights; the camera never moves.
         }
         if resp.has_focus() {
             let (enter, shift, down, up, esc) = ui.input(|i| {
@@ -138,8 +140,11 @@ impl Search {
                     None
                 };
                 if let Some(s) = step {
-                    // The first hit was already shown while typing.
-                    self.cursor = (self.cursor + s) % n;
+                    // The first press shows the current hit; later ones advance.
+                    if self.jumped {
+                        self.cursor = (self.cursor + s) % n;
+                    }
+                    self.jumped = true;
                     jump = Some(self.results[self.cursor]);
                 }
             }

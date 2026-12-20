@@ -17,7 +17,7 @@ use tree_data::geometry::point_on_circle;
 use tree_data::{EdgeShape, NodeIdx, NodeKind, PassiveTree, Pos};
 
 use crate::art::{Art, Sprite, WORLD_PER_PX};
-use crate::focus::{FADED, HIDDEN, Look};
+use crate::focus::{FADED, HIDDEN, Look, SOFT};
 
 type IndexedPoint = GeomWithData<[f32; 2], NodeIdx>;
 
@@ -34,6 +34,8 @@ pub enum Mark {
 
 /// Tint for nodes and edges faded by focus mode.
 const DIM: Color32 = Color32::from_rgb(80, 80, 88);
+/// Light tint for search non-matches: the tree stays clearly readable.
+const SOFT_DIM: Color32 = Color32::from_rgb(175, 175, 182);
 
 pub struct Palette;
 
@@ -145,7 +147,8 @@ pub struct DrawStats {
 
 pub enum Event {
     Allocate(NodeIdx),
-    Refund(NodeIdx),
+    /// Right-click on a node: open its context menu.
+    Menu(NodeIdx),
     /// Alt+click: hide the node (or, with Shift, its group).
     Hide(NodeIdx, bool),
 }
@@ -421,7 +424,7 @@ impl TreeView {
         let event = match self.hovered {
             Some(n) if response.clicked() && alt => Some(Event::Hide(n, shift)),
             Some(n) if response.clicked() => Some(Event::Allocate(n)),
-            Some(n) if response.secondary_clicked() => Some(Event::Refund(n)),
+            Some(n) if response.secondary_clicked() => Some(Event::Menu(n)),
             _ => None,
         };
 
@@ -571,8 +574,11 @@ impl TreeView {
             let (aa, ab) = (alloc.is_allocated(e.a), alloc.is_allocated(e.b));
             let (ma, mb) = (marks[e.a as usize], marks[e.b as usize]);
             let faded = le & FADED != 0 && !(aa && ab);
+            let soft = le & SOFT != 0 && !(aa && ab);
             let (state, tint) = if faded {
                 (0, DIM)
+            } else if soft && ma != Mark::Path && mb != Mark::Path && ma != Mark::Refund && mb != Mark::Refund {
+                (0, SOFT_DIM)
             } else if ma == Mark::Refund || mb == Mark::Refund {
                 (2, Palette::REFUND)
             } else if aa && ab {
@@ -637,10 +643,13 @@ impl TreeView {
             // Allocated nodes a filter would hide stay, dimmed and outlined.
             let held = allocated && look.nodes[i as usize] & HIDDEN != 0;
             let faded = look.nodes[i as usize] & FADED != 0 && !allocated && mark == Mark::None;
+            let soft = look.nodes[i as usize] & SOFT != 0 && !allocated && mark == Mark::None;
             let tint = if mark == Mark::Refund {
                 Palette::REFUND
             } else if faded {
                 DIM
+            } else if soft {
+                SOFT_DIM
             } else if held {
                 Color32::from_gray(150)
             } else {
@@ -684,11 +693,26 @@ impl TreeView {
         self.visible_buf = visible;
         icons.paint(painter);
         frames.paint(painter);
+        if z >= ICON_MIN_ZOOM {
+            for &i in &self.visible_buf {
+                let Some(a) = alloc.attribute(i).filter(|_| alloc.is_allocated(i)) else { continue };
+                let col = match a {
+                    planner_core::Attribute::Strength => Color32::from_rgb(220, 70, 60),
+                    planner_core::Attribute::Dexterity => Color32::from_rgb(80, 200, 100),
+                    planner_core::Attribute::Intelligence => Color32::from_rgb(90, 140, 240),
+                };
+                let r = self.radii[i as usize] * z;
+                let c = f.to_screen(tree.node(i).pos) + egui::vec2(r * 0.7, -r * 0.7);
+                let dot = (r * 0.25).max(2.5);
+                painter.circle_filled(c, dot, col);
+                painter.circle_stroke(c, dot, Stroke::new(1.0, Color32::from_black_alpha(200)));
+            }
+        }
 
         for &i in &look.rings {
             let p = tree.node(i).pos;
             if f.visible_around(p, 200.0) {
-                search_glow(painter, f.to_screen(p), self.radii[i as usize] * z);
+                search_ring(painter, f.to_screen(p), self.radii[i as usize] * z);
             }
         }
         if let Some(h) = self.hovered {
@@ -725,8 +749,11 @@ impl TreeView {
             let (aa, ab) = (alloc.is_allocated(e.a), alloc.is_allocated(e.b));
             let (ma, mb) = (marks[e.a as usize], marks[e.b as usize]);
             let faded = le & FADED != 0 && !(aa && ab);
+            let soft = le & SOFT != 0 && !(aa && ab);
             let (color, width, bucket) = if faded {
                 (Color32::from_gray(30), px(6.0, 1.0), &mut dim)
+            } else if soft && ma == Mark::None && mb == Mark::None {
+                (Palette::EDGE.gamma_multiply(0.7), px(6.0, 1.0), &mut dim)
             } else if ma == Mark::Refund || mb == Mark::Refund {
                 (Palette::REFUND, px(10.0, 2.0), &mut lit)
             } else if (ma == Mark::Path || aa) && (mb == Mark::Path || ab) && !(aa && ab) {
@@ -785,17 +812,17 @@ impl TreeView {
                 Mark::None if alloc.is_pathable(tree, i) => Palette::PATHABLE,
                 Mark::None => Palette::UNALLOCATED,
             };
-            let fill = if look.nodes[i as usize] & FADED != 0
-                && marks[i as usize] == Mark::None
-                && !alloc.is_allocated(i)
-            {
+            let plain = marks[i as usize] == Mark::None && !alloc.is_allocated(i);
+            let fill = if look.nodes[i as usize] & FADED != 0 && plain {
                 fill.gamma_multiply(0.3)
+            } else if look.nodes[i as usize] & SOFT != 0 && plain {
+                fill.gamma_multiply(0.7)
             } else {
                 fill
             };
             shapes.push(Shape::circle_filled(c, r, fill));
             if look.rings.binary_search(&i).is_ok() {
-                search_glow(painter, c, r);
+                search_ring(painter, c, r);
             }
             let ring = match kind {
                 NodeKind::Notable | NodeKind::JewelSocket | NodeKind::AscendancyNotable => {
@@ -825,12 +852,10 @@ impl TreeView {
     }
 }
 
-/// Soft green halo around a search hit: a wide faint ring plus a thin brighter one.
-fn search_glow(painter: &Painter, c: Pos2, r: f32) {
+/// Thin green ring just outside the node frame; constant 1.5 px at every zoom.
+fn search_ring(painter: &Painter, c: Pos2, r: f32) {
     let [r8, g8, b8] = Palette::SEARCH;
-    let col = |a| Color32::from_rgba_unmultiplied(r8, g8, b8, a);
-    painter.circle_stroke(c, r + 6.0, Stroke::new(7.0, col(38)));
-    painter.circle_stroke(c, r + 3.0, Stroke::new(1.8, col(170)));
+    painter.circle_stroke(c, r + 1.5, Stroke::new(1.5, Color32::from_rgb(r8, g8, b8)));
 }
 
 /// Frame sprite for a node kind and state (0 unallocated, 1 can allocate, 2 allocated).

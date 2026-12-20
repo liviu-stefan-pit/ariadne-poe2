@@ -29,7 +29,7 @@ use std::collections::VecDeque;
 
 use eframe::egui;
 use egui::{Color32, RichText};
-use planner_core::Allocation;
+use planner_core::{Allocation, Attribute};
 use tree_data::{NodeIdx, NodeKind, PassiveTree, Pos};
 use view::{Backdrop, Event, Mark, TreeView};
 use web_time::Instant;
@@ -229,6 +229,8 @@ struct PlannerApp {
     preview_version: u64,
     frames: VecDeque<Instant>,
     continuous: bool,
+    /// Node the right-click menu is open for.
+    menu_node: Option<NodeIdx>,
     bench: Option<bench::Bench>,
     status: String,
     share: share::Share,
@@ -292,6 +294,7 @@ impl PlannerApp {
             preview_version: u64::MAX,
             frames: VecDeque::new(),
             continuous: false,
+            menu_node: None,
             bench: bench::Bench::from_env(),
             status: String::new(),
             share: Default::default(),
@@ -451,8 +454,10 @@ impl PlannerApp {
                 .strong(),
             );
             ui.separator();
-            ui.checkbox(&mut self.continuous, "Continuous repaint (benchmark)");
-            ui.separator();
+            if self.bench_ui() {
+                ui.checkbox(&mut self.continuous, "Continuous repaint (benchmark)");
+                ui.separator();
+            }
             ui.label(RichText::new(&self.status).color(Color32::LIGHT_RED));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let loading = if self.art.is_loading() {
@@ -472,6 +477,58 @@ impl PlannerApp {
                 );
             });
         });
+    }
+
+    /// Benchmark controls and the FPS line: debug builds, or `ARIADNE_BENCH` set.
+    fn bench_ui(&self) -> bool {
+        cfg!(debug_assertions) || self.bench.is_some()
+    }
+
+    /// Right-click menu of a node: attribute choice, refund, hide.
+    fn node_menu(&mut self, ui: &mut egui::Ui, n: NodeIdx) {
+        let allocated = self.alloc.is_allocated(n);
+        if allocated && self.tree.node(n).flags.attribute {
+            let cur = self.alloc.attribute(n);
+            for (a, name) in [
+                (Attribute::Strength, "Strength"),
+                (Attribute::Dexterity, "Dexterity"),
+                (Attribute::Intelligence, "Intelligence"),
+            ] {
+                let text = format!("+5 to {name}");
+                if ui.radio(cur == Some(a), text).clicked() {
+                    if self.alloc.set_attribute(&self.tree, n, a) {
+                        self.alloc_version += 1;
+                    }
+                    ui.close();
+                }
+            }
+            ui.separator();
+        }
+        if allocated && ui.button("Refund").on_hover_text("Refund this node and nodes that depend on it").clicked() {
+            self.alloc.refund_cascade(&self.tree, n);
+            self.status.clear();
+            self.alloc_version += 1;
+            ui.close();
+        }
+        if self.focus.is_manually_hidden(n) {
+            if ui.button("Unhide node").on_hover_text("Alt+click").clicked() {
+                self.focus.toggle_hidden(n, false);
+                ui.close();
+            }
+            if ui.button("Unhide group").on_hover_text("Alt+Shift+click").clicked() {
+                self.focus.toggle_hidden(n, true);
+                ui.close();
+            }
+        } else {
+            if ui.button("Hide node").on_hover_text("Alt+click").clicked() {
+                self.focus.toggle_hidden(n, false);
+                ui.close();
+            }
+            if ui.button("Hide group").on_hover_text("Alt+Shift+click").clicked() {
+                self.focus.toggle_hidden(n, true);
+                ui.close();
+            }
+        }
     }
 
     fn tooltip(&self, ctx: &egui::Context, n: NodeIdx) {
@@ -505,7 +562,9 @@ impl PlannerApp {
                             .color(Color32::from_rgb(232, 210, 150)),
                     );
                     ui.label(RichText::new(kind).weak());
+                    let chosen = self.alloc.attribute(n).filter(|_| self.alloc.is_allocated(n));
                     for s in &node.stats {
+                        let s = &attribute_line(s, chosen);
                         ui.label(RichText::new(s).color(Color32::from_rgb(140, 160, 230)));
                     }
                     stats::delta_ui(ui, &self.stats.delta);
@@ -515,7 +574,7 @@ impl PlannerApp {
                         if k == 0 {
                             "Start node".to_owned()
                         } else {
-                            format!("Right-click: refund {k} point(s)")
+                            format!("Right-click: menu (refund {k} point(s))")
                         }
                     } else if self.marked.is_empty() {
                         "Unreachable".to_owned()
@@ -597,6 +656,21 @@ fn backdrops(tree: &PassiveTree, class: u32) -> Vec<Backdrop> {
     out
 }
 
+/// A "+5 to any Attribute" line rewritten for the chosen attribute.
+fn attribute_line(line: &str, chosen: Option<Attribute>) -> String {
+    let Some(a) = chosen else { return line.to_owned() };
+    let name = match a {
+        Attribute::Strength => "Strength",
+        Attribute::Dexterity => "Dexterity",
+        Attribute::Intelligence => "Intelligence",
+    };
+    let lower = line.to_ascii_lowercase();
+    match lower.find("any attribute") {
+        Some(i) => format!("{}{name}{}", &line[..i], &line[i + "any attribute".len()..]),
+        None => line.to_owned(),
+    }
+}
+
 impl eframe::App for PlannerApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = &ui.ctx().clone();
@@ -665,13 +739,16 @@ impl eframe::App for PlannerApp {
                     }
                     self.alloc_version += 1;
                 }
-                Some(Event::Refund(n)) => {
-                    self.alloc.refund_cascade(&self.tree, n);
-                    self.status.clear();
-                    self.alloc_version += 1;
-                }
+                Some(Event::Menu(n)) => self.menu_node = Some(n),
                 Some(Event::Hide(n, group)) => self.focus.toggle_hidden(n, group),
-                None => {}
+                None => {
+                    if response.secondary_clicked() {
+                        self.menu_node = None;
+                    }
+                }
+            }
+            if let Some(n) = self.menu_node {
+                response.context_menu(|ui| self.node_menu(ui, n));
             }
             let changed = self.view.hovered != self.preview_for || self.preview_version != self.alloc_version;
             self.update_preview();
@@ -681,6 +758,7 @@ impl eframe::App for PlannerApp {
 
             self.levelling.paint(&ui.painter_at(response.rect), response.rect, self.view.center(), self.view.zoom(), &self.tree);
             let s = self.view.stats;
+            if self.bench_ui() {
             let text = format!(
                 "{fps:.0} FPS · frame cpu {:.2} ms (tree {:.2} ms) · {} nodes / {} edges visible · zoom {:.3}",
                 frame.info().cpu_usage.unwrap_or(0.0) * 1000.0,
@@ -696,6 +774,7 @@ impl eframe::App for PlannerApp {
                 egui::FontId::monospace(12.0),
                 Color32::from_gray(190),
             );
+            }
         });
 
         if let Some(n) = self.view.hovered {

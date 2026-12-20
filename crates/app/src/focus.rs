@@ -16,8 +16,10 @@ use crate::search::{Search, SearchIndex};
 pub const FADED: u8 = 1;
 /// Not drawn and not hoverable.
 pub const HIDDEN: u8 = 2;
+/// Drawn only slightly dim (search non-matches).
+pub const SOFT: u8 = 4;
 
-/// Theme tags: (label, keywords matched in lowercase node text).
+/// Tags: (label, keywords matched in lowercase node text).
 pub const TAGS: &[(&str, &[&str])] = &[
     ("Minion", &["minion", "companion", "spectre", "reviv"]),
     ("Fire", &["fire", "ignite", "burn"]),
@@ -156,6 +158,10 @@ impl Focus {
         self.dirty = true;
     }
 
+    pub fn is_manually_hidden(&self, n: NodeIdx) -> bool {
+        self.hidden[n as usize]
+    }
+
     pub fn clear_hidden(&mut self) {
         self.hidden.iter_mut().for_each(|h| *h = false);
         self.hidden_count = 0;
@@ -185,7 +191,7 @@ impl Focus {
             } else if self.tags != 0 && index.tags(i as NodeIdx) & self.tags == 0 {
                 f = if self.hide_by_tag { HIDDEN } else { FADED };
             } else if searching && self.fade_search && !self.matched[i] {
-                f = FADED;
+                f = SOFT;
             }
             if self.matched[i] && f & HIDDEN == 0 {
                 self.look.rings.push(i as NodeIdx);
@@ -194,7 +200,7 @@ impl Focus {
         }
         for (e, out) in tree.edges.iter().zip(&mut self.look.edges) {
             *out =
-                (self.look.nodes[e.a as usize] | self.look.nodes[e.b as usize]) & (FADED | HIDDEN);
+                (self.look.nodes[e.a as usize] | self.look.nodes[e.b as usize]) & (FADED | HIDDEN | SOFT);
         }
     }
 
@@ -405,9 +411,9 @@ impl Focus {
             .checkbox(&mut self.fade_search, "Fade non-matches")
             .changed();
         let label = if self.tags == 0 {
-            "Themes".to_owned()
+            "Tags".to_owned()
         } else {
-            format!("Themes ({})", self.tags.count_ones())
+            format!("Tags ({})", self.tags.count_ones())
         };
         ui.menu_button(label, |ui| {
             for (i, (name, _)) in TAGS.iter().enumerate() {
@@ -421,7 +427,7 @@ impl Focus {
             changed |= ui
                 .checkbox(&mut self.hide_by_tag, "Hide instead of fade")
                 .changed();
-            if ui.button("Clear themes").clicked() {
+            if ui.button("Clear tags").clicked() {
                 self.tags = 0;
                 changed = true;
             }
@@ -434,11 +440,6 @@ impl Focus {
         {
             self.clear_hidden();
         }
-        ui.label(
-            egui::RichText::new("Alt+click hides a node, Alt+Shift+click its group")
-                .weak()
-                .small(),
-        );
         self.dirty |= changed;
     }
 }

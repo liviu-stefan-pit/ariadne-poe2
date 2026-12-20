@@ -1,4 +1,4 @@
-//! Filter presets: rules + manual hides + theme tags as small JSON files
+//! Filter presets: rules + manual hides + tags as small JSON files
 //! (`*.ariadne-filter.json`). Manual hides are stored by GGG node id so they
 //! survive tree versions; ids missing from a newer tree are reported on load.
 
