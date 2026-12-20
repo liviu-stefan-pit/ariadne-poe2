@@ -2,6 +2,7 @@
 //! with precomputed geometry ([`tree`]), orbit math ([`geometry`]), pluggable
 //! loaders ([`loader`]) and a synthetic generator ([`synthetic`]).
 
+pub mod ascendancy;
 pub mod geometry;
 pub mod ggg;
 pub mod loader;
