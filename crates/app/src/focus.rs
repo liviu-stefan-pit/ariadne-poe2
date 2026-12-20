@@ -8,6 +8,7 @@ use std::collections::HashMap;
 
 use tree_data::{NodeIdx, NodeKind, PassiveTree};
 
+use crate::command::Command;
 use crate::presets::{self, Preset};
 use crate::rules::{self, ALL_KINDS, KEYSTONE, NOTABLE, Rule, RuleSpec, SMALL};
 use crate::search::{Search, SearchIndex};
@@ -139,9 +140,20 @@ impl Focus {
         }
     }
 
-    /// Hide a node (or its whole group); if it is already hidden, unhide.
-    pub fn toggle_hidden(&mut self, n: NodeIdx, whole_group: bool) {
-        let target = !self.hidden[n as usize];
+    /// Tag filter (bit `i` = `TAGS[i]`); `hide` hides non-matches instead of fading them.
+    pub fn set_tags(&mut self, mask: u32, hide: bool) {
+        self.tags = mask & ((1 << TAGS.len()) - 1);
+        self.hide_by_tag = hide;
+        self.dirty = true;
+    }
+
+    pub fn set_fade_search(&mut self, on: bool) {
+        self.fade_search = on;
+        self.dirty = true;
+    }
+
+    /// Hide or unhide a node, or its whole group.
+    pub fn set_hidden(&mut self, n: NodeIdx, whole_group: bool, target: bool) {
         let g = self.group_of[n as usize];
         let members: &[NodeIdx] = if whole_group && g != usize::MAX {
             &self.groups[g]
@@ -411,45 +423,57 @@ impl Focus {
         });
     }
 
-    /// Focus-mode controls for the toolbar.
-    pub fn ui(&mut self, ui: &mut egui::Ui) {
-        let mut changed = false;
-        changed |= ui
-            .checkbox(&mut self.fade_search, "Fade non-matches")
-            .changed();
+    /// Focus-mode controls for the toolbar. Planner actions go to `cmds`.
+    pub fn ui(&mut self, ui: &mut egui::Ui, cmds: &mut Vec<Command>) {
+        let mut fade = self.fade_search;
+        if ui.checkbox(&mut fade, "Fade non-matches").changed() {
+            cmds.push(Command::SetFadeSearch(fade));
+        }
         let label = if self.tags == 0 {
             "Tags".to_owned()
         } else {
             format!("Tags ({})", self.tags.count_ones())
         };
+        let (tags, hide) = (self.tags, self.hide_by_tag);
         ui.menu_button(label, |ui| {
             for (i, (name, _)) in TAGS.iter().enumerate() {
-                let mut on = self.tags & (1 << i) != 0;
+                let mut on = tags & (1 << i) != 0;
                 if ui.checkbox(&mut on, *name).changed() {
-                    self.tags ^= 1 << i;
-                    changed = true;
+                    cmds.push(Command::SetTags {
+                        mask: tags ^ (1 << i),
+                        hide,
+                    });
                 }
             }
             ui.separator();
-            changed |= ui
-                .checkbox(&mut self.hide_by_tag, "Hide instead of fade")
-                .changed();
+            let mut h = hide;
+            if ui.checkbox(&mut h, "Hide instead of fade").changed() {
+                cmds.push(Command::SetTags {
+                    mask: tags,
+                    hide: h,
+                });
+            }
             if ui.button("Clear tags").clicked() {
-                self.tags = 0;
-                changed = true;
+                cmds.push(Command::SetTags { mask: 0, hide });
             }
         });
+        // Opening the Filters panel is a view toggle, not a planner action.
         ui.toggle_value(&mut self.panel_open, "Filters");
-        ui.checkbox(&mut self.look.show_hidden, "Show hidden")
-            .on_hover_text("Draw hidden nodes as ghosts so they can be unhidden (H)");
+        let mut show = self.look.show_hidden;
+        if ui
+            .checkbox(&mut show, "Show hidden")
+            .on_hover_text("Draw hidden nodes as ghosts so they can be unhidden (H)")
+            .changed()
+        {
+            cmds.push(Command::SetShowHidden(show));
+        }
         let hidden = format!("Unhide all ({})", self.hidden_count);
         if ui
             .add_enabled(self.hidden_count > 0, egui::Button::new(hidden))
             .clicked()
         {
-            self.clear_hidden();
+            cmds.push(Command::UnhideAll);
         }
-        self.dirty |= changed;
     }
 }
 

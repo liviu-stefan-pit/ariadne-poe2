@@ -10,6 +10,7 @@
 
 mod art;
 mod bench;
+mod command;
 mod compare;
 #[cfg(not(target_arch = "wasm32"))]
 mod data_fetch;
@@ -36,6 +37,7 @@ use view::{Backdrop, Event, Mark, TreeView};
 use web_time::Instant;
 
 use art::Art;
+use command::Command;
 use focus::Focus;
 use levelling::Levelling;
 use search::{Search, SearchIndex};
@@ -329,12 +331,6 @@ impl PlannerApp {
         self.view.fit();
     }
 
-    fn set_ascendancy(&mut self, id: Option<String>) {
-        // The ascendancy is drawn in the centre circle; the camera stays put.
-        self.alloc.set_ascendancy(&self.tree, id.as_deref());
-        self.alloc_version += 1;
-    }
-
     /// Rebuild the centre art when the class or ascendancy changed, whatever
     /// changed it (toolbar, import, saved build).
     fn sync_backdrops(&mut self) {
@@ -412,7 +408,7 @@ impl PlannerApp {
                     }
                 });
             if let Some(c) = pick {
-                self.set_class(c);
+                self.act(Command::SetClass(c));
             }
 
             let ascendancies: Vec<(String, String)> = self
@@ -455,15 +451,15 @@ impl PlannerApp {
                         }
                     });
                 if let Some(p) = pick {
-                    self.set_ascendancy(p);
+                    self.act(Command::SetAscendancy(p));
                 }
             }
 
             if ui.button("Reset").clicked() {
-                self.set_class(self.class);
+                self.act(Command::Reset);
             }
             if ui.button("Fit").clicked() {
-                self.view.fit();
+                self.act(Command::FitView);
             }
             if ui.button("Share…").clicked() {
                 self.share.open = !self.share.open;
@@ -504,20 +500,36 @@ impl PlannerApp {
     }
 
     /// Benchmark controls and the FPS line: debug builds, or `ARIADNE_BENCH` set.
+    /// Run the UI actions collected this frame and repaint so their effect shows at once.
+    fn act_all(&mut self, ctx: &egui::Context, cmds: &mut Vec<Command>) {
+        if cmds.is_empty() {
+            return;
+        }
+        for cmd in cmds.drain(..) {
+            self.act(cmd);
+        }
+        ctx.request_repaint();
+    }
+
     fn bench_ui(&self) -> bool {
         cfg!(debug_assertions) || self.bench.is_some()
     }
 
     /// Left-click logic: levelling click, else allocate the path to `n`.
     fn allocate_node(&mut self, n: NodeIdx) {
-        if self.levelling.click(&self.tree, &self.alloc, n) {
-            return;
+        if !self.levelling.click(&self.tree, &self.alloc, n) {
+            self.act(Command::Allocate(n));
         }
-        match self.alloc.try_allocate(&self.tree, n) {
-            Ok(_) => self.status.clear(),
-            Err(e) => self.status = e.to_string(),
-        }
-        self.alloc_version += 1;
+    }
+
+    /// Alt+click: hide the node (or its group); unhide it if hidden.
+    fn toggle_hidden(&mut self, n: NodeIdx, group: bool) {
+        let hidden = !self.focus.is_manually_hidden(n);
+        self.act(Command::SetHidden {
+            node: n,
+            group,
+            hidden,
+        });
     }
 
     /// Right-click menu of a node: attribute choice, refund, hide.
@@ -532,9 +544,7 @@ impl PlannerApp {
             ] {
                 let text = format!("+5 to {name}");
                 if ui.radio(cur == Some(a), text).clicked() {
-                    if self.alloc.set_attribute(&self.tree, n, a) {
-                        self.alloc_version += 1;
-                    }
+                    self.act(Command::SetAttribute(n, a));
                     ui.close();
                 }
             }
@@ -549,45 +559,29 @@ impl PlannerApp {
             ui.close();
         }
         if allocated && ui.button("Refund").clicked() {
-            self.alloc.refund_cascade(&self.tree, n);
-            self.status.clear();
-            self.alloc_version += 1;
+            self.act(Command::Refund(n));
             ui.close();
         }
-        if self.focus.is_manually_hidden(n) {
-            if ui
-                .add(egui::Button::new("Unhide node").shortcut_text("Alt+click"))
-                .clicked()
-            {
-                self.focus.toggle_hidden(n, false);
-                ui.close();
-            }
-            if ui
-                .add(egui::Button::new("Unhide group").shortcut_text("Alt+Shift+click"))
-                .clicked()
-            {
-                self.focus.toggle_hidden(n, true);
-                ui.close();
-            }
+        let verb = if self.focus.is_manually_hidden(n) {
+            "Unhide"
         } else {
+            "Hide"
+        };
+        for (group, what, keys) in [
+            (false, "node", "Alt+click"),
+            (true, "group", "Alt+Shift+click"),
+        ] {
             if ui
-                .add(egui::Button::new("Hide node").shortcut_text("Alt+click"))
+                .add(egui::Button::new(format!("{verb} {what}")).shortcut_text(keys))
                 .clicked()
             {
-                self.focus.toggle_hidden(n, false);
-                ui.close();
-            }
-            if ui
-                .add(egui::Button::new("Hide group").shortcut_text("Alt+Shift+click"))
-                .clicked()
-            {
-                self.focus.toggle_hidden(n, true);
+                self.toggle_hidden(n, group);
                 ui.close();
             }
         }
         let hidden_n = self.focus.hidden_count();
         if hidden_n > 0 && ui.button(format!("Unhide all ({hidden_n})")).clicked() {
-            self.focus.clear_hidden();
+            self.act(Command::UnhideAll);
             ui.close();
         }
     }
@@ -737,14 +731,14 @@ impl eframe::App for PlannerApp {
         let ctx = &ui.ctx().clone();
         self.art.poll(ctx);
         let fps = self.fps();
+        // UI actions collected this frame (no allocation unless one happens).
+        let mut cmds: Vec<Command> = Vec::new();
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
         egui::Panel::top("search").show(ui, |ui| {
             ui.horizontal(|ui| {
-                if let Some(n) = self.search.ui(ui, &self.tree, &self.search_index) {
-                    self.view.focus(self.tree.node(n).pos);
-                }
+                self.search.ui(ui, &mut cmds);
                 ui.separator();
-                self.focus.ui(ui);
+                self.focus.ui(ui, &mut cmds);
                 self.stats.toggle(ui);
                 ui.separator();
                 self.compare.toggle(ui);
@@ -755,17 +749,19 @@ impl eframe::App for PlannerApp {
                 });
             });
         });
+        self.act_all(ctx, &mut cmds);
         self.settings.window(ctx);
         self.shortcuts.window(ctx);
         if !ctx.egui_wants_keyboard_input()
             && ctx.input(|i| i.key_pressed(egui::Key::H) && !i.modifiers.any())
         {
-            self.focus.look.show_hidden ^= true;
+            cmds.push(Command::SetShowHidden(!self.focus.look.show_hidden));
         }
         self.suggest.set_enabled(self.settings.node_suggestions);
-        if let Some(imp) = self.share.ui(ctx, &self.tree, &self.alloc) {
-            self.apply_import(imp);
+        if let Some(text) = self.share.ui(ctx, &self.tree, &self.alloc) {
+            cmds.push(Command::Import(text));
         }
+        self.act_all(ctx, &mut cmds);
         self.focus.side_panel(ui, &self.tree, &self.search_index);
         self.stats.update(&self.alloc, self.alloc_version);
         self.stats.side_panel(ui);
@@ -773,7 +769,7 @@ impl eframe::App for PlannerApp {
             .compare
             .ui(ctx, &self.tree, &self.alloc, self.alloc_version)
         {
-            self.view.focus(self.tree.node(n).pos);
+            cmds.push(Command::FocusNode(n));
         }
         self.levelling
             .sync(&self.tree, &self.alloc, self.alloc_version);
@@ -781,15 +777,11 @@ impl eframe::App for PlannerApp {
         self.suggest
             .update(&self.tree, &self.alloc, self.alloc_version);
         match self.suggest.side_panel(ui, &self.tree) {
-            Some(suggest::Action::Jump(n)) => self.view.focus(self.tree.node(n).pos),
-            Some(suggest::Action::Allocate(n)) => {
-                if let Err(e) = self.alloc.try_allocate(&self.tree, n) {
-                    self.status = e.to_string();
-                }
-                self.alloc_version += 1;
-            }
+            Some(suggest::Action::Jump(n)) => cmds.push(Command::FocusNode(n)),
+            Some(suggest::Action::Allocate(n)) => cmds.push(Command::Allocate(n)),
             None => {}
         }
+        self.act_all(ctx, &mut cmds);
         self.focus
             .update(&self.tree, &self.search, &self.search_index);
 
@@ -804,7 +796,7 @@ impl eframe::App for PlannerApp {
             match event {
                 Some(Event::Allocate(n)) => self.allocate_node(n),
                 Some(Event::Menu(n)) => self.menu_node = Some(n),
-                Some(Event::Hide(n, group)) => self.focus.toggle_hidden(n, group),
+                Some(Event::Hide(n, group)) => self.toggle_hidden(n, group),
                 None => {
                     if response.secondary_clicked() {
                         self.menu_node = None;
