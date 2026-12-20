@@ -91,3 +91,18 @@ The server also sends a short guide as its MCP `instructions`, and as the resour
   message to restore the window.
 - HTTP mode binds 127.0.0.1 only, checks the `Host` header (DNS rebinding) and requires the
   bearer token.
+
+## Quick live check (smoke test)
+
+One command checks the whole agent API end to end, the same way Claude Code drives it:
+
+```
+cargo build -p app --release
+node tools/mcp-smoke.mjs
+```
+
+It starts `poe2-planner.exe --mcp` (the window opens, so you can watch), lists the tools, then runs `set_class`
+Huntress, `set_ascendancy` Amazon, `allocate` "Honed Instincts", `focus_node` and `get_build`, and exits 0 only if
+every call succeeded. Set `PAUSE_MS=9000` to slow it down for a screenshot; edit `STEPS` in the script to try other
+tools. Expected on screen: Huntress with the Amazon art in the centre, `Points: 5/123`, the path to Honed Instincts
+allocated and in view.
