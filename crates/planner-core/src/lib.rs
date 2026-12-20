@@ -26,7 +26,15 @@ use std::sync::Arc;
 pub use budget::{
     MAX_ASCENDANCY_POINTS, MAX_WEAPON_SETS, PointBudget, PointKind, Points, QUEST_POINTS_BY_LEVEL,
 };
-use tree_data::{NodeIdx, PassiveTree, SkillOverride};
+use tree_data::{Node, NodeIdx, PassiveTree, SkillOverride};
+
+/// Whether allocating `node` spends a point. Class and ascendancy starts and
+/// nodes GGG marks `isFree` (the game's `FreeAllocate`, e.g. Blood Mage
+/// "Sanguimancy", Smith of Kitava "Smith's Masterwork") cost nothing; Path of
+/// Building counts them the same way.
+pub fn costs_point(node: &Node) -> bool {
+    !(node.flags.is_class_start() || node.flags.ascendancy_start || node.flags.free)
+}
 
 const NONE: NodeIdx = NodeIdx::MAX;
 const GLOBAL: u8 = 1;
@@ -436,7 +444,7 @@ impl Allocation {
                 grant_passive += node.grants.passive;
                 grant_weapon += node.grants.weapon_set;
             }
-            if node.flags.is_class_start() || node.flags.ascendancy_start || node.flags.free {
+            if !costs_point(node) {
                 continue;
             }
             if node.ascendancy.is_some() {
@@ -937,5 +945,101 @@ mod tests {
         for w in path.windows(2) {
             assert!(t.neighbors(w[0]).contains(&w[1]), "path must follow edges");
         }
+    }
+
+    /// Class 0 starts at 1 (main tree 1 - 2). Its ascendancy "A1" starts at 10
+    /// and is drawn in the centre: 10 - 11 - 13, and 10 - 12 where 12 is free
+    /// (GGG `isFree`).
+    fn asc_tree() -> PassiveTree {
+        let node = |id: NodeId, conns: &[NodeId], asc: bool, flags: NodeFlags| RawNode {
+            id,
+            group: Some(1),
+            pos: Some([id as f32 * 100.0, 0.0]),
+            connections: conns.iter().map(|&c| Connection::to(c)).collect(),
+            ascendancy: asc.then(|| "A1".to_owned()),
+            flags,
+            ..Default::default()
+        };
+        let mut t = PassiveTree::build(RawTree {
+            classes: vec![tree_data::ClassDef {
+                name: "C".into(),
+                ascendancies: vec![tree_data::AscendancyDef {
+                    id: "A1".into(),
+                    name: "Asc".into(),
+                    offset: [0.0, 500.0],
+                }],
+                ..Default::default()
+            }],
+            groups: vec![RawGroup {
+                id: 1,
+                ..Default::default()
+            }],
+            nodes: vec![
+                node(
+                    1,
+                    &[2],
+                    false,
+                    NodeFlags {
+                        class_start: vec![0],
+                        ..Default::default()
+                    },
+                ),
+                node(2, &[], false, NodeFlags::default()),
+                node(
+                    10,
+                    &[11, 12],
+                    true,
+                    NodeFlags {
+                        ascendancy_start: true,
+                        ..Default::default()
+                    },
+                ),
+                node(11, &[13], true, NodeFlags::default()),
+                node(
+                    12,
+                    &[],
+                    true,
+                    NodeFlags {
+                        free: true,
+                        notable: true,
+                        ..Default::default()
+                    },
+                ),
+                node(13, &[], true, NodeFlags::default()),
+            ],
+            ..Default::default()
+        });
+        // As the app does: positions move, the graph must not care.
+        t.center_ascendancies();
+        t
+    }
+
+    #[test]
+    fn ascendancy_points_count_and_budget() {
+        let t = asc_tree();
+        let mut a = Allocation::new(&t, i(&t, 1));
+        a.set_budget(PointBudget {
+            passive: 10,
+            ascendancy: 1,
+            ..PointBudget::default()
+        });
+        assert!(a.set_ascendancy(&t, Some("A1")));
+        assert_eq!(a.points(&t).ascendancy_spent, 0, "the start is free");
+
+        a.try_allocate(&t, i(&t, 11)).unwrap();
+        let p = a.points(&t);
+        assert_eq!((p.ascendancy_spent, p.passive_spent), (1, 0));
+
+        // A free node costs nothing, even with the pool full.
+        a.try_allocate(&t, i(&t, 12)).unwrap();
+        assert_eq!(a.points(&t).ascendancy_spent, 1);
+        assert!(!costs_point(t.node(i(&t, 12))));
+
+        assert_eq!(
+            a.try_allocate(&t, i(&t, 13)),
+            Err(AllocError::OverBudget(PointKind::Ascendancy))
+        );
+        a.try_allocate(&t, i(&t, 2)).unwrap();
+        assert_eq!(a.points(&t).passive_spent, 1, "main tree uses its own pool");
     }
 }
