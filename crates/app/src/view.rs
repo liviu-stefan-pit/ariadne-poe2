@@ -324,7 +324,7 @@ impl TreeView {
 
     /// Hidden by focus mode (allocated nodes are never hidden).
     fn is_hidden(look: &Look, alloc: &Allocation, i: NodeIdx) -> bool {
-        look.nodes[i as usize] & HIDDEN != 0 && !alloc.is_allocated(i)
+        look.nodes[i as usize] & HIDDEN != 0 && !alloc.is_allocated(i) && !look.show_hidden
     }
 
     pub fn focus(&mut self, p: Pos) {
@@ -575,7 +575,10 @@ impl TreeView {
             let (ma, mb) = (marks[e.a as usize], marks[e.b as usize]);
             let faded = le & FADED != 0 && !(aa && ab);
             let soft = le & SOFT != 0 && !(aa && ab);
-            let (state, tint) = if faded {
+            let ghost = look.show_hidden && le & HIDDEN != 0 && !(aa && ab);
+            let (state, tint) = if ghost {
+                (0, Color32::from_white_alpha(22))
+            } else if faded {
                 (0, DIM)
             } else if soft && ma != Mark::Path && mb != Mark::Path && ma != Mark::Refund && mb != Mark::Refund {
                 (0, SOFT_DIM)
@@ -644,7 +647,10 @@ impl TreeView {
             let held = allocated && look.nodes[i as usize] & HIDDEN != 0;
             let faded = look.nodes[i as usize] & FADED != 0 && !allocated && mark == Mark::None;
             let soft = look.nodes[i as usize] & SOFT != 0 && !allocated && mark == Mark::None;
-            let tint = if mark == Mark::Refund {
+            let ghost = look.show_hidden && look.nodes[i as usize] & HIDDEN != 0 && !allocated;
+            let tint = if ghost {
+                Color32::from_white_alpha(70)
+            } else if mark == Mark::Refund {
                 Palette::REFUND
             } else if faded {
                 DIM
@@ -656,6 +662,13 @@ impl TreeView {
                 white
             };
             let c = f.to_screen(n.pos);
+            if ghost {
+                painter.circle_stroke(
+                    c,
+                    self.radii[i as usize] * z + 2.0,
+                    Stroke::new(1.2, Color32::from_rgb(110, 130, 170)),
+                );
+            }
             if held {
                 painter.circle_stroke(
                     c,
@@ -750,7 +763,10 @@ impl TreeView {
             let (ma, mb) = (marks[e.a as usize], marks[e.b as usize]);
             let faded = le & FADED != 0 && !(aa && ab);
             let soft = le & SOFT != 0 && !(aa && ab);
-            let (color, width, bucket) = if faded {
+            let ghost = look.show_hidden && le & HIDDEN != 0 && !(aa && ab);
+            let (color, width, bucket) = if ghost {
+                (Color32::from_gray(24), px(4.0, 1.0), &mut dim)
+            } else if faded {
                 (Color32::from_gray(30), px(6.0, 1.0), &mut dim)
             } else if soft && ma == Mark::None && mb == Mark::None {
                 (Palette::EDGE.gamma_multiply(0.7), px(6.0, 1.0), &mut dim)
@@ -813,7 +829,10 @@ impl TreeView {
                 Mark::None => Palette::UNALLOCATED,
             };
             let plain = marks[i as usize] == Mark::None && !alloc.is_allocated(i);
-            let fill = if look.nodes[i as usize] & FADED != 0 && plain {
+            let ghost = look.show_hidden && look.nodes[i as usize] & HIDDEN != 0 && !alloc.is_allocated(i);
+            let fill = if ghost {
+                fill.gamma_multiply(0.25)
+            } else if look.nodes[i as usize] & FADED != 0 && plain {
                 fill.gamma_multiply(0.3)
             } else if look.nodes[i as usize] & SOFT != 0 && plain {
                 fill.gamma_multiply(0.7)
@@ -821,6 +840,9 @@ impl TreeView {
                 fill
             };
             shapes.push(Shape::circle_filled(c, r, fill));
+            if ghost {
+                shapes.push(Shape::circle_stroke(c, r + 2.0, Stroke::new(1.2, Color32::from_rgb(110, 130, 170))));
+            }
             if look.rings.binary_search(&i).is_ok() {
                 search_ring(painter, c, r);
             }

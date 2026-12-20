@@ -19,6 +19,7 @@ mod presets;
 mod rules;
 mod search;
 mod settings;
+mod shortcuts;
 mod share;
 mod stats;
 mod suggest;
@@ -222,6 +223,7 @@ struct PlannerApp {
     levelling: Levelling,
     suggest: Suggest,
     settings: settings::Settings,
+    shortcuts: shortcuts::Shortcuts,
     marks: Vec<Mark>,
     marked: Vec<NodeIdx>,
     preview_for: Option<NodeIdx>,
@@ -287,6 +289,7 @@ impl PlannerApp {
             levelling: Levelling::default(),
             suggest: Suggest::default(),
             settings: Default::default(),
+            shortcuts: Default::default(),
             marks,
             marked: Vec::new(),
             preview_for: None,
@@ -484,6 +487,18 @@ impl PlannerApp {
         cfg!(debug_assertions) || self.bench.is_some()
     }
 
+    /// Left-click logic: levelling click, else allocate the path to `n`.
+    fn allocate_node(&mut self, n: NodeIdx) {
+        if self.levelling.click(&self.tree, &self.alloc, n) {
+            return;
+        }
+        match self.alloc.try_allocate(&self.tree, n) {
+            Ok(_) => self.status.clear(),
+            Err(e) => self.status = e.to_string(),
+        }
+        self.alloc_version += 1;
+    }
+
     /// Right-click menu of a node: attribute choice, refund, hide.
     fn node_menu(&mut self, ui: &mut egui::Ui, n: NodeIdx) {
         let allocated = self.alloc.is_allocated(n);
@@ -503,6 +518,10 @@ impl PlannerApp {
                 }
             }
             ui.separator();
+        }
+        if !allocated && ui.button("Allocate").on_hover_text("Allocate this node and the path to it (left-click)").clicked() {
+            self.allocate_node(n);
+            ui.close();
         }
         if allocated && ui.button("Refund").on_hover_text("Refund this node and nodes that depend on it").clicked() {
             self.alloc.refund_cascade(&self.tree, n);
@@ -528,6 +547,11 @@ impl PlannerApp {
                 self.focus.toggle_hidden(n, true);
                 ui.close();
             }
+        }
+        let hidden_n = self.focus.hidden_count();
+        if hidden_n > 0 && ui.button(format!("Unhide all ({hidden_n})")).clicked() {
+            self.focus.clear_hidden();
+            ui.close();
         }
     }
 
@@ -689,9 +713,16 @@ impl eframe::App for PlannerApp {
                 self.compare.toggle(ui);
                 self.levelling.toggle(ui);
                 self.settings.button(ui);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    self.shortcuts.button(ui);
+                });
             });
         });
         self.settings.window(ctx);
+        self.shortcuts.window(ctx);
+        if !ctx.egui_wants_keyboard_input() && ctx.input(|i| i.key_pressed(egui::Key::H) && !i.modifiers.any()) {
+            self.focus.look.show_hidden ^= true;
+        }
         self.suggest.set_enabled(self.settings.node_suggestions);
         if let Some(imp) = self.share.ui(ctx, &self.tree, &self.alloc) {
             self.apply_import(imp);
@@ -731,14 +762,7 @@ impl eframe::App for PlannerApp {
             self.compare.overlay(&ui.painter_at(response.rect), &self.view, &self.tree, response.rect);
             self.suggest.overlay(&ui.painter_at(response.rect), &self.view, &self.tree, response.rect);
             match event {
-                Some(Event::Allocate(n)) if self.levelling.click(&self.tree, &self.alloc, n) => {}
-                Some(Event::Allocate(n)) => {
-                    match self.alloc.try_allocate(&self.tree, n) {
-                        Ok(_) => self.status.clear(),
-                        Err(e) => self.status = e.to_string(),
-                    }
-                    self.alloc_version += 1;
-                }
+                Some(Event::Allocate(n)) => self.allocate_node(n),
                 Some(Event::Menu(n)) => self.menu_node = Some(n),
                 Some(Event::Hide(n, group)) => self.focus.toggle_hidden(n, group),
                 None => {

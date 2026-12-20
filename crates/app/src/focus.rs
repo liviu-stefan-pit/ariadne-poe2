@@ -57,6 +57,8 @@ pub struct Look {
     pub edges: Vec<u8>,
     /// Search hits that are not hidden (drawn with a ring).
     pub rings: Vec<NodeIdx>,
+    /// Draw hidden nodes as faint ghosts that can be hovered and clicked.
+    pub show_hidden: bool,
 }
 
 pub struct Focus {
@@ -111,6 +113,7 @@ impl Focus {
                 nodes: vec![0; n],
                 edges: vec![0; tree.edges.len()],
                 rings: Vec::new(),
+                show_hidden: false,
             },
             dirty: true,
             search_version: u64::MAX,
@@ -160,6 +163,10 @@ impl Focus {
 
     pub fn is_manually_hidden(&self, n: NodeIdx) -> bool {
         self.hidden[n as usize]
+    }
+
+    pub fn hidden_count(&self) -> usize {
+        self.hidden_count
     }
 
     pub fn clear_hidden(&mut self) {
@@ -433,6 +440,7 @@ impl Focus {
             }
         });
         ui.toggle_value(&mut self.panel_open, "Filters");
+        ui.checkbox(&mut self.look.show_hidden, "Show hidden").on_hover_text("Draw hidden nodes as ghosts so they can be unhidden (H)");
         let hidden = format!("Unhide all ({})", self.hidden_count);
         if ui
             .add_enabled(self.hidden_count > 0, egui::Button::new(hidden))
