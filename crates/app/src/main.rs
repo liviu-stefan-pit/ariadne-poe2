@@ -11,6 +11,7 @@
 mod art;
 mod bench;
 mod focus;
+mod levelling;
 mod presets;
 mod rules;
 mod search;
@@ -27,6 +28,7 @@ use web_time::Instant;
 
 use art::Art;
 use focus::Focus;
+use levelling::Levelling;
 use search::{Search, SearchIndex};
 
 pub const DEFAULT_DATA_DIR: &str = "data/upstream/poe2-skilltree-export";
@@ -195,6 +197,7 @@ struct PlannerApp {
     search: Search,
     search_index: SearchIndex,
     focus: Focus,
+    levelling: Levelling,
     marks: Vec<Mark>,
     marked: Vec<NodeIdx>,
     preview_for: Option<NodeIdx>,
@@ -251,6 +254,7 @@ impl PlannerApp {
             search: Search::default(),
             search_index,
             focus,
+            levelling: Levelling::default(),
             marks,
             marked: Vec::new(),
             preview_for: None,
@@ -560,9 +564,13 @@ impl eframe::App for PlannerApp {
                 }
                 ui.separator();
                 self.focus.ui(ui);
+                self.levelling.toggle(ui);
             });
         });
         self.focus.side_panel(ui, &self.tree, &self.search_index);
+        self.levelling
+            .sync(&self.tree, &self.alloc, self.alloc_version);
+        self.levelling.side_panel(ui, &self.tree, &self.alloc);
         self.focus
             .update(&self.tree, &self.search, &self.search_index);
 
@@ -572,6 +580,7 @@ impl eframe::App for PlannerApp {
             let (response, event) =
                 self.view.show(ui, &self.tree, &self.alloc, &self.marks, &self.focus.look, &self.art, &self.backdrops);
             match event {
+                Some(Event::Allocate(n)) if self.levelling.click(&self.tree, &self.alloc, n) => {}
                 Some(Event::Allocate(n)) => {
                     match self.alloc.try_allocate(&self.tree, n) {
                         Ok(_) => self.status.clear(),
@@ -593,6 +602,7 @@ impl eframe::App for PlannerApp {
                 ctx.request_repaint();
             }
 
+            self.levelling.paint(&ui.painter_at(response.rect), response.rect, self.view.center(), self.view.zoom(), &self.tree);
             let s = self.view.stats;
             let text = format!(
                 "{fps:.0} FPS · frame cpu {:.2} ms (tree {:.2} ms) · {} nodes / {} edges visible · zoom {:.3}",
