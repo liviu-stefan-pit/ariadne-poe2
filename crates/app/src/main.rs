@@ -103,14 +103,14 @@ mod native {
 
         let options = eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
-                .with_title("PoE2 Planner")
+                .with_title("Ariadne")
                 .with_inner_size([1400.0, 900.0]),
             renderer: eframe::Renderer::Wgpu,
             ..Default::default()
         };
         let describe = source.describe();
         eframe::run_native(
-            "PoE2 Planner",
+            "Ariadne",
             options,
             Box::new(move |cc| {
                 let art = match &assets {

@@ -118,6 +118,9 @@ impl NodeKeys {
 /// Below this zoom node icons are skipped (frames alone carry the look).
 const ICON_MIN_ZOOM: f32 = 0.04;
 
+/// Below this zoom plain small nodes are not drawn unless active.
+const SMALL_MIN_ZOOM: f32 = 0.03;
+
 const LINE_KEYS: [&str; 3] = ["line:LineConnectorNormal", "line:LineConnectorIntermediate", "line:LineConnectorActive"];
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -508,6 +511,14 @@ impl TreeView {
             } else {
                 0
             };
+            // LOD: unallocated small nodes are about a pixel wide when zoomed out;
+            // the connectors already show them.
+            if z < SMALL_MIN_ZOOM
+                && state == 0
+                && matches!(kind, NodeKind::Normal | NodeKind::Attribute | NodeKind::AscendancyNormal)
+            {
+                continue;
+            }
             let faded = look.nodes[i as usize] & FADED != 0 && !allocated && mark == Mark::None;
             let tint = if mark == Mark::Refund {
                 Palette::REFUND

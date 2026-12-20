@@ -1,5 +1,5 @@
 //! `ARIADNE_BENCH=1`: scripted benchmark. Cycles through fit/zoomed views with
-//! the search off and on, averages frame stats and prints them to stderr.
+//! the search off and on, takes median frame stats and prints them to stderr.
 
 const WARMUP: u32 = 40;
 const FRAMES: u32 = 240;
@@ -15,7 +15,7 @@ const PHASES: &[(&str, bool, &str)] = &[
 pub struct Bench {
     phase: usize,
     frame: u32,
-    sum: [f64; 3],
+    samples: [Vec<f64>; 3],
     last: Option<web_time::Instant>,
 }
 
@@ -29,7 +29,7 @@ pub enum Step {
 
 impl Bench {
     pub fn from_env() -> Option<Self> {
-        std::env::var_os("ARIADNE_BENCH").map(|_| Self { phase: 0, frame: 0, sum: [0.0; 3], last: None })
+        std::env::var_os("ARIADNE_BENCH").map(|_| Self { phase: 0, frame: 0, samples: Default::default(), last: None })
     }
 
     /// Call once per frame with (frame cpu ms, tree paint ms).
@@ -46,22 +46,28 @@ impl Bench {
             return Step::Begin { fit, query };
         }
         if f > WARMUP {
-            self.sum[0] += dt;
-            self.sum[1] += f64::from(cpu_ms);
-            self.sum[2] += f64::from(tree_ms);
+            self.samples[0].push(dt);
+            self.samples[1].push(f64::from(cpu_ms));
+            self.samples[2].push(f64::from(tree_ms));
         }
         if f == WARMUP + FRAMES {
-            let n = f64::from(FRAMES);
+            // Medians: other processes on the machine make means noisy.
+            let med = |v: &mut Vec<f64>| {
+                v.sort_by(f64::total_cmp);
+                v[v.len() / 2]
+            };
+            let [dt, cpu, tree] = &mut self.samples;
+            let (dt, cpu, tree) = (med(dt), med(cpu), med(tree));
             eprintln!(
                 "bench {:<30} {:6.1} FPS  frame cpu {:5.2} ms  tree paint {:5.2} ms",
                 PHASES[self.phase].0,
-                1000.0 / (self.sum[0] / n),
-                self.sum[1] / n,
-                self.sum[2] / n
+                1000.0 / dt,
+                cpu,
+                tree
             );
             self.phase += 1;
             self.frame = 0;
-            self.sum = [0.0; 3];
+            self.samples.iter_mut().for_each(Vec::clear);
         }
         Step::Continue
     }
