@@ -85,6 +85,10 @@ pub struct StatIndex {
     /// Lines with no number: counted, not summed.
     literal: Vec<bool>,
     node_stats: Vec<Vec<(u32, f64)>>,
+    /// Template ids of the "+# to any Attribute" lines.
+    any_attr: Vec<bool>,
+    /// Template id of "+# to <attribute>" per [`Attribute`] (Str, Dex, Int).
+    attr_ids: [u32; 3],
 }
 
 impl StatIndex {
@@ -106,12 +110,24 @@ impl StatIndex {
             }
             node_stats.push(v);
         }
+        let mut attr_ids = [0u32; 3];
+        for (slot, name) in attr_ids.iter_mut().zip(["Strength", "Dexterity", "Intelligence"]) {
+            let key = parse_stat(&format!("+5 to {name}")).key;
+            *slot = *ids.entry(key.clone()).or_insert_with(|| {
+                keys.push(key);
+                literal.push(false);
+                (keys.len() - 1) as u32
+            });
+        }
+        let any_attr = keys.iter().map(|k| k.to_ascii_lowercase().contains("to any attribute")).collect();
         let groups = keys.iter().map(|k| classify(k)).collect();
         Self {
             keys,
             groups,
             literal,
             node_stats,
+            any_attr,
+            attr_ids,
         }
     }
 
@@ -171,6 +187,10 @@ impl StatsPanel {
         self.totals.fill(0.0);
         for n in alloc.iter().filter(|&n| alloc.is_active(n)) {
             for &(id, v) in &self.index.node_stats[n as usize] {
+                let id = match alloc.attribute(n) {
+                    Some(a) if self.index.any_attr[id as usize] => self.index.attr_ids[a as usize],
+                    _ => id,
+                };
                 self.totals[id as usize] += v;
             }
         }
@@ -268,5 +288,33 @@ pub fn delta_ui(ui: &mut egui::Ui, delta: &Delta) {
             Color32::from_rgb(235, 120, 120)
         };
         ui.label(RichText::new(text).color(c));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use planner_core::Attribute;
+
+    #[test]
+    fn chosen_attribute_counts_as_that_attribute() {
+        let tree = PassiveTree::build(tree_data::synthetic::generate(&Default::default()));
+        let mut alloc = Allocation::new(&tree, 0);
+        let node = (0..tree.nodes.len() as NodeIdx)
+            .filter(|&n| tree.node(n).flags.attribute)
+            .find(|&n| alloc.try_allocate(&tree, n).is_ok())
+            .expect("a reachable attribute node");
+        let mut panel = StatsPanel::new(&tree);
+        let mut total = |alloc: &Allocation, v: u64, key: &str| {
+            panel.update(alloc, v);
+            let id = panel.index.keys.iter().position(|k| k == key).expect(key);
+            panel.totals[id]
+        };
+        assert!(alloc.set_attribute(&tree, node, Attribute::Strength));
+        let (dex0, str0) = (total(&alloc, 1, "+# to Dexterity"), total(&alloc, 1, "+# to Strength"));
+        assert!(alloc.set_attribute(&tree, node, Attribute::Dexterity));
+        assert_eq!(total(&alloc, 2, "+# to Dexterity"), dex0 + 5.0);
+        assert_eq!(total(&alloc, 2, "+# to Strength"), str0 - 5.0);
+        assert_eq!(total(&alloc, 2, "+# to any Attribute"), 0.0);
     }
 }
