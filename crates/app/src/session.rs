@@ -531,6 +531,36 @@ mod tests {
     }
 
     #[test]
+    fn restore_survives_a_changed_tree() {
+        use tree_data::synthetic::{self, SyntheticParams};
+        let build = |rings| {
+            let p = SyntheticParams { rings, ..Default::default() };
+            let tree = PassiveTree::build(synthetic::generate(&p));
+            PlannerApp::new(tree, crate::art::Art::empty(), "t".into(), 0.0)
+        };
+        let mut old = build(SyntheticParams::default().rings);
+        let far = (0..old.tree.nodes.len() as NodeIdx)
+            .filter_map(|m| Some((m, old.alloc.path_to(&old.tree, m)?.len())))
+            .max_by_key(|&(_, l)| l)
+            .unwrap()
+            .0;
+        old.apply(Command::Allocate(far)).unwrap();
+        let saved = Session::capture(&old);
+
+        // "A newer tree": smaller, so some saved ids no longer exist.
+        let mut new = build(SyntheticParams::default().rings.saturating_sub(2).max(1));
+        let missing = saved.nodes.iter().filter(|&&id| new.tree.idx_of(id).is_none()).count();
+        let msg = new.restore(&saved);
+        assert_eq!(msg.is_empty(), missing == 0, "{msg}");
+        // Everything restored comes from the file; everything known and reachable is kept.
+        for n in new.alloc.iter() {
+            let id = new.tree.node(n).id;
+            assert!(saved.nodes.contains(&id) || n == new.alloc.start());
+        }
+        assert!(!new.alloc.is_empty());
+    }
+
+    #[test]
     fn bad_or_old_files_fall_back_to_a_fresh_start() {
         let dir = std::env::temp_dir().join(format!("ariadne-session-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

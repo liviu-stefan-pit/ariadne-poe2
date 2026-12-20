@@ -277,6 +277,8 @@ struct PlannerApp {
     status: String,
     share: share::Share,
     autosave: session::Autosave,
+    /// Class and build from before the last Reset (one-step undo).
+    reset_undo: Option<(u32, Allocation)>,
     /// Agent control API (MCP); see `agent`.
     #[cfg(not(target_arch = "wasm32"))]
     agent: agent::Host,
@@ -349,6 +351,7 @@ impl PlannerApp {
             status: String::new(),
             share: Default::default(),
             autosave: Default::default(),
+            reset_undo: None,
             #[cfg(not(target_arch = "wasm32"))]
             agent: Default::default(),
         }
@@ -496,6 +499,14 @@ impl PlannerApp {
 
             if ui.button("Reset").clicked() {
                 self.act(Command::Reset);
+            }
+            if self.reset_undo.is_some()
+                && ui
+                    .button("Undo reset")
+                    .on_hover_text("Bring back the build from before Reset (Ctrl+Z)")
+                    .clicked()
+            {
+                self.act(Command::UndoReset);
             }
             if ui.button("Fit").clicked() {
                 self.act(Command::FitView);
@@ -800,9 +811,18 @@ impl eframe::App for PlannerApp {
         });
         self.act_all(ctx, &mut cmds);
         #[cfg(not(target_arch = "wasm32"))]
-        self.settings.window(ctx, |ui| self.agent.settings_ui(ui));
+        let fresh = self.settings.window(ctx, |ui| self.agent.settings_ui(ui));
         #[cfg(target_arch = "wasm32")]
-        self.settings.window(ctx, |_| {});
+        let fresh = self.settings.window(ctx, |_| {});
+        if fresh {
+            cmds.push(Command::StartFresh);
+        }
+        if !ctx.egui_wants_keyboard_input()
+            && self.reset_undo.is_some()
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Z))
+        {
+            cmds.push(Command::UndoReset);
+        }
         self.shortcuts.window(ctx);
         if !ctx.egui_wants_keyboard_input()
             && ctx.input(|i| i.key_pressed(egui::Key::H) && !i.modifiers.any())

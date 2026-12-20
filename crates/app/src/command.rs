@@ -47,8 +47,12 @@ pub enum Command {
     FitView,
     /// Import a build: share code, PoB XML, `.build` JSON or tree URL text.
     Import(String),
-    /// Clear the tree back to the class start.
+    /// Clear the tree back to the class start. One step can be undone with [`Command::UndoReset`].
     Reset,
+    /// Bring back the build from before the last Reset.
+    UndoReset,
+    /// Defaults for everything that is saved: build, filters, settings, camera.
+    StartFresh,
 }
 
 impl Command {
@@ -62,6 +66,8 @@ impl Command {
                 | Command::Refund(_)
                 | Command::Import(_)
                 | Command::Reset
+                | Command::UndoReset
+                | Command::StartFresh
         )
     }
 
@@ -105,6 +111,18 @@ impl PlannerApp {
         let clears_status = matches!(cmd, Command::Allocate(_) | Command::Refund(_));
         // Everything but the search text is part of the saved session.
         let persists = !matches!(cmd, Command::SetSearch(_));
+        // Any build change after a Reset means the user moved on: no undo any more.
+        if matches!(
+            cmd,
+            Command::SetClass(_)
+                | Command::SetAscendancy(_)
+                | Command::Allocate(_)
+                | Command::Refund(_)
+                | Command::SetAttribute(..)
+                | Command::Import(_)
+        ) {
+            self.reset_undo = None;
+        }
         let result = self.run(cmd);
         if persists {
             self.autosave.mark();
@@ -193,7 +211,29 @@ impl PlannerApp {
                 out.message = report.summary();
                 self.apply_import(imp);
             }
-            Command::Reset => self.set_class(self.class),
+            Command::Reset => {
+                // Not when already empty: a second click must not wipe the undo.
+                if self.alloc.len() > 1 {
+                    self.reset_undo = Some((self.class, self.alloc.clone()));
+                }
+                self.set_class(self.class);
+            }
+            Command::UndoReset => {
+                let (class, alloc) = self.reset_undo.take().ok_or("Nothing to undo.")?;
+                self.class = class;
+                self.alloc = alloc;
+                self.alloc_version += 1;
+            }
+            Command::StartFresh => {
+                self.reset_undo = None;
+                self.search.set_query(&self.tree, &self.search_index, "");
+                self.focus = crate::focus::Focus::new(&self.tree);
+                self.settings.node_suggestions = false;
+                if let Some(&(class, _)) = self.classes.first() {
+                    self.set_class(class);
+                }
+                self.view.fit();
+            }
         }
         Ok(out)
     }
@@ -325,6 +365,28 @@ pub(crate) mod tests {
         let out = app.apply(Command::Reset).unwrap();
         assert!(out.removed.contains(&n));
         assert_eq!(app.alloc.len(), 1);
+    }
+
+    #[test]
+    fn reset_can_be_undone_once_and_start_fresh_clears_everything() {
+        let mut app = app();
+        let n = neighbour(&app);
+        app.apply(Command::Allocate(n)).unwrap();
+        app.apply(Command::Reset).unwrap();
+        assert_eq!(app.alloc.len(), 1);
+        // A second Reset on the empty tree keeps the undo.
+        app.apply(Command::Reset).unwrap();
+        app.apply(Command::UndoReset).unwrap();
+        assert!(app.alloc.is_allocated(n));
+        assert!(app.apply(Command::UndoReset).is_err());
+
+        app.apply(Command::SetHidden { node: n, group: false, hidden: true }).unwrap();
+        app.apply(Command::SetShowHidden(true)).unwrap();
+        app.settings.node_suggestions = true;
+        app.apply(Command::StartFresh).unwrap();
+        assert_eq!(app.alloc.len(), 1);
+        assert_eq!(app.focus.hidden_count(), 0);
+        assert!(!app.focus.look.show_hidden && !app.settings.node_suggestions);
     }
 
     #[test]
