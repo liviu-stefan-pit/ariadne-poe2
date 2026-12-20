@@ -369,7 +369,7 @@ pub fn raw_url(link: &str) -> Option<String> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn fetch(url: &str) -> Result<String, String> {
+pub(crate) fn fetch(url: &str) -> Result<String, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .user_agent(concat!("Ariadne/", env!("CARGO_PKG_VERSION")))
         .timeout_global(Some(std::time::Duration::from_secs(15)))

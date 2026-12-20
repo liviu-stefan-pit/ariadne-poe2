@@ -2,12 +2,15 @@
 //!
 //! ```text
 //! poe2-planner [--data <export dir>] [--tree <file.json>] [--synthetic [--rings <n>] [--seed <n>]]
+//!              [--mcp]
 //!              [--dump <out.json>]
 //! ```
 //! By default the tree and art are read from a local clone of GGG's export
 //! at `data/upstream/poe2-skilltree-export`, else from a per-user cache that is
 //! downloaded from GGG's GitHub on first run; failing that, a synthetic tree.
 
+#[cfg(not(target_arch = "wasm32"))]
+mod agent;
 mod art;
 mod bench;
 mod command;
@@ -61,6 +64,7 @@ mod native {
         dump: Option<PathBuf>,
         fetch_tree: Option<PathBuf>,
         synthetic: bool,
+        mcp: bool,
         params: SyntheticParams,
     }
 
@@ -71,6 +75,7 @@ mod native {
             dump: None,
             fetch_tree: None,
             synthetic: false,
+            mcp: false,
             params: SyntheticParams::default(),
         };
         let mut it = std::env::args().skip(1);
@@ -82,6 +87,7 @@ mod native {
                 "--dump" => args.dump = Some(value()?.into()),
                 "--fetch-tree" => args.fetch_tree = Some(value()?.into()),
                 "--synthetic" => args.synthetic = true,
+                "--mcp" => args.mcp = true,
                 "--rings" => {
                     args.synthetic = true;
                     args.params.rings = value()?.parse().map_err(|e| format!("--rings: {e}"))?;
@@ -92,7 +98,8 @@ mod native {
                 "-h" | "--help" => {
                     println!(
                         "usage: poe2-planner [--data <export dir>] [--tree <file.json>] \
-                         [--synthetic [--rings <n>] [--seed <n>]] [--dump <out.json>]\n\
+                         [--synthetic [--rings <n>] [--seed <n>]] [--dump <out.json>] [--mcp]\n\
+                         --mcp: also serve the agent API (MCP) over stdin/stdout\n\
                          default data dir: {DEFAULT_DATA_DIR}"
                     );
                     std::process::exit(0);
@@ -155,6 +162,7 @@ mod native {
             ..Default::default()
         };
         let describe = source.describe();
+        let mcp = args.mcp;
         eframe::run_native(
             "Ariadne",
             options,
@@ -164,7 +172,12 @@ mod native {
                     Some(dir) => Art::load_dir(&cc.egui_ctx, dir),
                     None => Art::empty(),
                 };
-                Ok(Box::new(PlannerApp::new(tree, art, describe, load_ms)))
+                let mut app = PlannerApp::new(tree, art, describe, load_ms);
+                app.agent.set_ctx(&cc.egui_ctx);
+                if mcp {
+                    app.agent.start_stdio();
+                }
+                Ok(Box::new(app))
             }),
         )?;
         Ok(())
@@ -244,6 +257,9 @@ struct PlannerApp {
     bench: Option<bench::Bench>,
     status: String,
     share: share::Share,
+    /// Agent control API (MCP); see `agent`.
+    #[cfg(not(target_arch = "wasm32"))]
+    agent: agent::Host,
 }
 
 impl PlannerApp {
@@ -312,6 +328,8 @@ impl PlannerApp {
             bench: bench::Bench::from_env(),
             status: String::new(),
             share: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            agent: Default::default(),
         }
     }
 
@@ -500,6 +518,20 @@ impl PlannerApp {
     }
 
     /// Benchmark controls and the FPS line: debug builds, or `ARIADNE_BENCH` set.
+    /// Answer waiting agent requests (see `agent`). One empty-channel check when idle.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn drain_agent(&mut self, ctx: &egui::Context) {
+        let mut any = false;
+        while let Some(job) = self.agent.next_job() {
+            let r = agent::handle(self, job.req);
+            let _ = job.reply.send(r);
+            any = true;
+        }
+        if any {
+            ctx.request_repaint();
+        }
+    }
+
     /// Run the UI actions collected this frame and repaint so their effect shows at once.
     fn act_all(&mut self, ctx: &egui::Context, cmds: &mut Vec<Command>) {
         if cmds.is_empty() {
@@ -598,18 +630,7 @@ impl PlannerApp {
             .show(ctx, |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     ui.set_max_width(360.0);
-                    let kind = match node.kind() {
-                        NodeKind::Normal => "Passive",
-                        NodeKind::Attribute => "Attribute",
-                        NodeKind::Notable => "Notable",
-                        NodeKind::Keystone => "Keystone",
-                        NodeKind::JewelSocket => "Jewel Socket",
-                        NodeKind::ClassStart => "Class Start",
-                        NodeKind::Mastery => "Mastery",
-                        NodeKind::AscendancyStart => "Ascendancy Start",
-                        NodeKind::AscendancyNormal => "Ascendancy Passive",
-                        NodeKind::AscendancyNotable => "Ascendancy Notable",
-                    };
+                    let kind = kind_name(node.kind());
                     ui.label(
                         RichText::new(&node.name)
                             .strong()
@@ -733,6 +754,9 @@ impl eframe::App for PlannerApp {
         let fps = self.fps();
         // UI actions collected this frame (no allocation unless one happens).
         let mut cmds: Vec<Command> = Vec::new();
+        // Agent requests run before the UI is drawn, so this frame already shows their effect.
+        #[cfg(not(target_arch = "wasm32"))]
+        self.drain_agent(ctx);
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
         egui::Panel::top("search").show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -750,7 +774,10 @@ impl eframe::App for PlannerApp {
             });
         });
         self.act_all(ctx, &mut cmds);
-        self.settings.window(ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.settings.window(ctx, |ui| self.agent.settings_ui(ui));
+        #[cfg(target_arch = "wasm32")]
+        self.settings.window(ctx, |_| {});
         self.shortcuts.window(ctx);
         if !ctx.egui_wants_keyboard_input()
             && ctx.input(|i| i.key_pressed(egui::Key::H) && !i.modifiers.any())
@@ -863,5 +890,21 @@ impl eframe::App for PlannerApp {
         if self.continuous {
             ctx.request_repaint();
         }
+    }
+}
+
+/// Display name of a node kind (tooltip and agent API).
+fn kind_name(kind: NodeKind) -> &'static str {
+    match kind {
+        NodeKind::Normal => "Passive",
+        NodeKind::Attribute => "Attribute",
+        NodeKind::Notable => "Notable",
+        NodeKind::Keystone => "Keystone",
+        NodeKind::JewelSocket => "Jewel Socket",
+        NodeKind::ClassStart => "Class Start",
+        NodeKind::Mastery => "Mastery",
+        NodeKind::AscendancyStart => "Ascendancy Start",
+        NodeKind::AscendancyNormal => "Ascendancy Passive",
+        NodeKind::AscendancyNotable => "Ascendancy Notable",
     }
 }

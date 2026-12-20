@@ -147,6 +147,12 @@ impl Focus {
         self.dirty = true;
     }
 
+    /// Current tag filter: (mask, hide instead of fade). Used by the agent API.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub fn tags(&self) -> (u32, bool) {
+        (self.tags, self.hide_by_tag)
+    }
+
     pub fn set_fade_search(&mut self, on: bool) {
         self.fade_search = on;
         self.dirty = true;
