@@ -35,6 +35,14 @@ pub const SECTIONS: &[(&str, &[(&str, &str)])] = &[
             ("Right-click a ghost", "Unhide node / group"),
         ],
     ),
+    (
+        "Build",
+        &[
+            ("Reset button", "Clear the tree (one step can be undone)"),
+            ("Ctrl+Z", "Undo the last Reset"),
+            ("Settings > Start fresh", "Defaults for build, filters, settings, camera"),
+        ],
+    ),
     ("Help", &[("F1", "Show or close this window")]),
 ];
 

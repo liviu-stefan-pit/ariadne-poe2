@@ -107,8 +107,10 @@ begin
   begin
     DataDir := ExpandConstant('{localappdata}\Ariadne');
     if DirExists(DataDir) then
-      if MsgBox('Also delete Ariadne''s downloaded tree data and settings?' + #13#10#13#10 + DataDir + #13#10#13#10 +
-                'Choose No to keep it (it is re-downloaded on demand).',
+      // Only the tree cache lives here. The saved build and settings (session.json in
+      // %APPDATA%\Ariadne) are never touched by the uninstaller, so a new version finds them.
+      if MsgBox('Also delete Ariadne''s downloaded tree data (a cache)?' + #13#10#13#10 + DataDir + #13#10#13#10 +
+                'Your saved build and settings are kept either way. Choose No to keep the tree data too (it is re-downloaded on demand).',
                 mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
         DelTree(DataDir, True, True, True);
   end;

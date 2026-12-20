@@ -24,8 +24,8 @@ process's stdin/stdout; closing the window ends the connection.
 
 ### Mode 2: Ariadne is already running (HTTP)
 
-1. In Ariadne open **Settings** and tick **Allow agent control** (off by default; it is not saved
-   between runs, so tick it each time).
+1. In Ariadne open **Settings** and tick **Allow agent control** (off by default; it is deliberately not
+   saved between runs, so tick it each time).
 2. Ariadne listens on `http://127.0.0.1:47117/mcp`, this computer only. Requests need the token
    shown in Settings.
 3. Press **Copy Claude Code command** and run it once in a terminal. It looks like:

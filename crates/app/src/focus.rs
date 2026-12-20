@@ -74,6 +74,9 @@ pub struct Focus {
     groups: Vec<Vec<NodeIdx>>,
     matched: Vec<bool>,
     pub look: Look,
+    /// Bumped on every change worth saving (autosave watches it; the Filters panel edits
+    /// rules without going through `Command`).
+    pub rev: u64,
     dirty: bool,
     search_version: u64,
     rules: Vec<Rule>,
@@ -116,6 +119,7 @@ impl Focus {
                 rings: Vec::new(),
                 show_hidden: false,
             },
+            rev: 0,
             dirty: true,
             search_version: u64::MAX,
             rules: Vec::new(),
@@ -142,6 +146,7 @@ impl Focus {
 
     /// Tag filter (bit `i` = `TAGS[i]`); `hide` hides non-matches instead of fading them.
     pub fn set_tags(&mut self, mask: u32, hide: bool) {
+        self.rev += 1;
         self.tags = mask & ((1 << TAGS.len()) - 1);
         self.hide_by_tag = hide;
         self.dirty = true;
@@ -153,13 +158,19 @@ impl Focus {
         (self.tags, self.hide_by_tag)
     }
 
+    pub fn fade_search(&self) -> bool {
+        self.fade_search
+    }
+
     pub fn set_fade_search(&mut self, on: bool) {
+        self.rev += 1;
         self.fade_search = on;
         self.dirty = true;
     }
 
     /// Hide or unhide a node, or its whole group.
     pub fn set_hidden(&mut self, n: NodeIdx, whole_group: bool, target: bool) {
+        self.rev += 1;
         let g = self.group_of[n as usize];
         let members: &[NodeIdx] = if whole_group && g != usize::MAX {
             &self.groups[g]
@@ -188,6 +199,7 @@ impl Focus {
     }
 
     pub fn clear_hidden(&mut self) {
+        self.rev += 1;
         self.hidden.iter_mut().for_each(|h| *h = false);
         self.hidden_count = 0;
         self.dirty = true;
@@ -245,6 +257,7 @@ impl Focus {
 
     /// Rebuild the per-node union of enabled rules.
     fn rebuild_rule_flags(&mut self, index: &SearchIndex) {
+        self.rev += 1;
         self.rule_flags.iter_mut().for_each(|f| *f = 0);
         for r in self.rules.iter().filter(|r| r.enabled) {
             let Ok(e) = &r.expr else { continue };
@@ -265,7 +278,7 @@ impl Focus {
         self.rebuild_rule_flags(index);
     }
 
-    fn to_preset(&self, tree: &PassiveTree, name: &str) -> Preset {
+    pub fn to_preset(&self, tree: &PassiveTree, name: &str) -> Preset {
         Preset {
             name: name.to_owned(),
             rules: self.rules.iter().map(RuleSpec::from_rule).collect(),
@@ -281,6 +294,14 @@ impl Focus {
                 .collect(),
             hide_by_tag: self.hide_by_tag,
         }
+    }
+
+    /// Load saved filters (session restore). Returns how many hidden nodes no longer exist.
+    pub fn import(&mut self, tree: &PassiveTree, index: &SearchIndex, p: &Preset) -> usize {
+        let missing = p.hidden.iter().filter(|&&id| tree.idx_of(id).is_none()).count();
+        self.apply_preset(tree, index, p);
+        self.message.clear();
+        missing
     }
 
     fn apply_preset(&mut self, tree: &PassiveTree, index: &SearchIndex, p: &Preset) {
@@ -371,6 +392,7 @@ impl Focus {
                 }
                 if ui.button("+ Add rule").clicked() {
                     self.rules.push(Rule::new("", true, false, ALL_KINDS));
+                    self.rev += 1;
                 }
                 ui.separator();
                 ui.label(format!("Manually hidden nodes: {} (Alt+click a node)", self.hidden_count));

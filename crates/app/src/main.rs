@@ -22,6 +22,7 @@ mod levelling;
 mod presets;
 mod rules;
 mod search;
+mod session;
 mod settings;
 mod share;
 mod shortcuts;
@@ -184,6 +185,10 @@ mod native {
                     None => Art::empty(),
                 };
                 let mut app = PlannerApp::new(tree, art, describe, load_ms);
+                // Benchmarks start from a clean tree and never touch the saved session.
+                if app.bench.is_none() {
+                    app.load_session();
+                }
                 if let Some(host) = agent_host.take() {
                     // Already serving stdio; its first request waits in the channel.
                     app.agent = host;
@@ -271,6 +276,9 @@ struct PlannerApp {
     bench: Option<bench::Bench>,
     status: String,
     share: share::Share,
+    autosave: session::Autosave,
+    /// Class and build from before the last Reset (one-step undo).
+    reset_undo: Option<(u32, Allocation)>,
     /// Agent control API (MCP); see `agent`.
     #[cfg(not(target_arch = "wasm32"))]
     agent: agent::Host,
@@ -342,6 +350,8 @@ impl PlannerApp {
             bench: bench::Bench::from_env(),
             status: String::new(),
             share: Default::default(),
+            autosave: Default::default(),
+            reset_undo: None,
             #[cfg(not(target_arch = "wasm32"))]
             agent: Default::default(),
         }
@@ -489,6 +499,14 @@ impl PlannerApp {
 
             if ui.button("Reset").clicked() {
                 self.act(Command::Reset);
+            }
+            if self.reset_undo.is_some()
+                && ui
+                    .button("Undo reset")
+                    .on_hover_text("Bring back the build from before Reset (Ctrl+Z)")
+                    .clicked()
+            {
+                self.act(Command::UndoReset);
             }
             if ui.button("Fit").clicked() {
                 self.act(Command::FitView);
@@ -762,6 +780,10 @@ fn attribute_line(line: &str, chosen: Option<Attribute>) -> String {
 }
 
 impl eframe::App for PlannerApp {
+    fn on_exit(&mut self) {
+        self.flush_session();
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = &ui.ctx().clone();
         self.art.poll(ctx);
@@ -789,9 +811,18 @@ impl eframe::App for PlannerApp {
         });
         self.act_all(ctx, &mut cmds);
         #[cfg(not(target_arch = "wasm32"))]
-        self.settings.window(ctx, |ui| self.agent.settings_ui(ui));
+        let fresh = self.settings.window(ctx, |ui| self.agent.settings_ui(ui));
         #[cfg(target_arch = "wasm32")]
-        self.settings.window(ctx, |_| {});
+        let fresh = self.settings.window(ctx, |_| {});
+        if fresh {
+            cmds.push(Command::StartFresh);
+        }
+        if !ctx.egui_wants_keyboard_input()
+            && self.reset_undo.is_some()
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Z))
+        {
+            cmds.push(Command::UndoReset);
+        }
         self.shortcuts.window(ctx);
         if !ctx.egui_wants_keyboard_input()
             && ctx.input(|i| i.key_pressed(egui::Key::H) && !i.modifiers.any())
@@ -823,6 +854,7 @@ impl eframe::App for PlannerApp {
             None => {}
         }
         self.act_all(ctx, &mut cmds);
+        self.autosave_tick(ctx);
         self.focus
             .update(&self.tree, &self.search, &self.search_index);
 

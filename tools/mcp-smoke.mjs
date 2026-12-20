@@ -9,6 +9,8 @@
 // Edit STEPS to try other calls. Needs only Node.js (no packages).
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const exe = process.argv[2] ?? "target/release/poe2-planner.exe";
 const STEPS = [
@@ -20,7 +22,9 @@ const STEPS = [
 ];
 const PAUSE_MS = Number(process.env.PAUSE_MS ?? 1500); // time to see each change on screen
 
-const app = spawn(exe, ["--mcp"], { stdio: ["pipe", "pipe", "inherit"] });
+// Keep the test out of your real autosaved session (%APPDATA%\Ariadne\session.json).
+const env = { ...process.env, ARIADNE_SESSION_FILE: join(tmpdir(), `ariadne-smoke-${process.pid}.json`) };
+const app = spawn(exe, ["--mcp"], { stdio: ["pipe", "pipe", "inherit"], env });
 const lines = createInterface({ input: app.stdout });
 const waiting = new Map();
 let nextId = 1;
