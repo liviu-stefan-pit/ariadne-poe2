@@ -18,8 +18,10 @@ mod levelling;
 mod presets;
 mod rules;
 mod search;
+mod settings;
 mod share;
 mod stats;
+mod suggest;
 mod theme;
 mod view;
 
@@ -37,6 +39,7 @@ use focus::Focus;
 use levelling::Levelling;
 use search::{Search, SearchIndex};
 use stats::StatsPanel;
+use suggest::Suggest;
 
 pub const DEFAULT_DATA_DIR: &str = "data/upstream/poe2-skilltree-export";
 
@@ -217,6 +220,8 @@ struct PlannerApp {
     stats: StatsPanel,
     compare: compare::Compare,
     levelling: Levelling,
+    suggest: Suggest,
+    settings: settings::Settings,
     marks: Vec<Mark>,
     marked: Vec<NodeIdx>,
     preview_for: Option<NodeIdx>,
@@ -278,6 +283,8 @@ impl PlannerApp {
             stats,
             compare: Default::default(),
             levelling: Levelling::default(),
+            suggest: Suggest::default(),
+            settings: Default::default(),
             marks,
             marked: Vec::new(),
             preview_for: None,
@@ -607,8 +614,11 @@ impl eframe::App for PlannerApp {
                 ui.separator();
                 self.compare.toggle(ui);
                 self.levelling.toggle(ui);
+                self.settings.button(ui);
             });
         });
+        self.settings.window(ctx);
+        self.suggest.set_enabled(self.settings.node_suggestions);
         if let Some(imp) = self.share.ui(ctx, &self.tree, &self.alloc) {
             self.apply_import(imp);
         }
@@ -624,6 +634,18 @@ impl eframe::App for PlannerApp {
         self.levelling
             .sync(&self.tree, &self.alloc, self.alloc_version);
         self.levelling.side_panel(ui, &self.tree, &self.alloc);
+        self.suggest
+            .update(&self.tree, &self.alloc, self.alloc_version);
+        match self.suggest.side_panel(ui, &self.tree) {
+            Some(suggest::Action::Jump(n)) => self.view.focus(self.tree.node(n).pos),
+            Some(suggest::Action::Allocate(n)) => {
+                if let Err(e) = self.alloc.try_allocate(&self.tree, n) {
+                    self.status = e.to_string();
+                }
+                self.alloc_version += 1;
+            }
+            None => {}
+        }
         self.focus
             .update(&self.tree, &self.search, &self.search_index);
 
@@ -633,6 +655,7 @@ impl eframe::App for PlannerApp {
             let (response, event) =
                 self.view.show(ui, &self.tree, &self.alloc, &self.marks, &self.focus.look, &self.art, &self.backdrops);
             self.compare.overlay(&ui.painter_at(response.rect), &self.view, &self.tree, response.rect);
+            self.suggest.overlay(&ui.painter_at(response.rect), &self.view, &self.tree, response.rect);
             match event {
                 Some(Event::Allocate(n)) if self.levelling.click(&self.tree, &self.alloc, n) => {}
                 Some(Event::Allocate(n)) => {
