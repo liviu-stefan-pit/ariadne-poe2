@@ -64,7 +64,10 @@ Whichever lands second rebases.
 ## Phase 2: after phase 1
 
 - **H Patch diff**: compare two tree versions, show added/removed/changed nodes (Sonnet).
-- **I Import/export UI**: paste a PoB code or link, export `.build` for the game (Sonnet, needs B and C).
+- **I Import/export and sharing** (user asked): export the build as a share code to copy and paste between players
+  (PoB-compatible code), save/load build files, export `.build` for the in-game planner, import from a pasted PoB code
+  or share link. No hosting of our own: sharing is copy/paste or files (Sonnet, needs B and C; codecs already in
+  `crates/build-codec`).
 - **J Calc engine**: stats to numbers, starting small (Opus).
 - **M Compare and respec** (user priority 1): load two builds (or current vs target), show on the tree which nodes to
   refund, which to allocate and which stay, with counts per weapon set and ascendancy, and the respec cost.
