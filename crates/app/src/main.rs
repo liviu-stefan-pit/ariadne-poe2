@@ -614,17 +614,27 @@ impl PlannerApp {
                     }
                     stats::delta_ui(ui, &self.stats.delta);
                     ui.separator();
+                    // Points, not nodes: starts and GGG "free" nodes cost none.
+                    let k = self
+                        .marked
+                        .iter()
+                        .filter(|&&m| planner_core::costs_point(self.tree.node(m)))
+                        .count();
+                    let points = |k: usize| match k {
+                        0 => "free".to_owned(),
+                        1 => "1 point".to_owned(),
+                        k => format!("{k} points"),
+                    };
                     let hint = if self.alloc.is_allocated(n) {
-                        let k = self.marked.len();
-                        if k == 0 {
+                        if self.marked.is_empty() {
                             "Start node".to_owned()
                         } else {
-                            format!("Right-click: menu (refund {k} point(s))")
+                            format!("Right-click: menu (refund: {})", points(k))
                         }
                     } else if self.marked.is_empty() {
                         "Unreachable".to_owned()
                     } else {
-                        format!("Left-click: allocate {} point(s)", self.marked.len())
+                        format!("Left-click: allocate ({})", points(k))
                     };
                     ui.label(RichText::new(hint).small().weak());
                     ui.label(

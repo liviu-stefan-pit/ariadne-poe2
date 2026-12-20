@@ -337,10 +337,12 @@ pub fn parse(bytes: &[u8]) -> Result<RawTree, LoadError> {
     })
 }
 
-/// `"[EnergyShield|Energy Shield] does [Melee]"` -> `"Energy Shield does Melee"`.
+/// `"[EnergyShield|Energy Shield] does [Melee]"` -> `"Energy Shield does Melee"`,
+/// and `"Grants Skill: <underline>{Life Remnants}"` -> `"Grants Skill: Life Remnants"`.
 pub fn clean_markup(s: &str) -> String {
+    let s = strip_style_tags(s);
     let mut out = String::with_capacity(s.len());
-    let mut rest = s;
+    let mut rest = s.as_str();
     while let Some(open) = rest.find('[') {
         out.push_str(&rest[..open]);
         let Some(close) = rest[open..].find(']') else {
@@ -350,6 +352,46 @@ pub fn clean_markup(s: &str) -> String {
         let inner = &rest[open + 1..open + close];
         out.push_str(inner.rsplit('|').next().unwrap_or(inner));
         rest = &rest[open + close + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `<tag>{text}` -> `text` (GGG styling such as `<underline>` and `<i>`;
+/// nesting allowed). Anything else, including a lone `<`, is kept.
+fn strip_style_tags(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(open) = rest.find('<') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        let tag_len = after
+            .find(|c: char| !c.is_ascii_alphanumeric())
+            .unwrap_or(after.len());
+        let mut depth = 1;
+        let end = (tag_len > 0 && after[tag_len..].starts_with(">{"))
+            .then(|| {
+                after[tag_len + 2..].char_indices().find_map(|(i, c)| {
+                    match c {
+                        '{' => depth += 1,
+                        '}' => depth -= 1,
+                        _ => {}
+                    }
+                    (depth == 0).then_some(i)
+                })
+            })
+            .flatten();
+        match end {
+            Some(end) => {
+                let body = &after[tag_len + 2..];
+                out.push_str(&strip_style_tags(&body[..end]));
+                rest = &body[end + 1..];
+            }
+            None => {
+                out.push('<');
+                rest = after;
+            }
+        }
     }
     out.push_str(rest);
     out
@@ -419,5 +461,13 @@ mod tests {
             "Energy Shield and Melee x"
         );
         assert_eq!(clean_markup("no tags"), "no tags");
+        assert_eq!(
+            clean_markup("Grants Skill: <underline>{Life Remnants}"),
+            "Grants Skill: Life Remnants"
+        );
+        assert_eq!(
+            clean_markup("<i>{a <underline>{[Fire|fire]} b} and 1 < 2"),
+            "a fire b and 1 < 2"
+        );
     }
 }
