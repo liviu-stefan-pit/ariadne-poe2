@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 tree-data.workspace = true
 planner-core.workspace = true
+build-codec = { path = "../build-codec" }
 eframe.workspace = true
 egui.workspace = true
 rstar.workspace = true
