@@ -31,7 +31,7 @@ use std::collections::VecDeque;
 use eframe::egui;
 use egui::{Color32, RichText};
 use planner_core::{Allocation, Attribute};
-use tree_data::{NodeIdx, NodeKind, PassiveTree, Pos};
+use tree_data::{NodeIdx, NodeKind, PassiveTree};
 use view::{Backdrop, Event, Mark, TreeView};
 use web_time::Instant;
 
@@ -208,6 +208,8 @@ struct PlannerApp {
     tree: PassiveTree,
     art: Art,
     backdrops: Vec<Backdrop>,
+    /// (class, ascendancy) the backdrops were built for.
+    backdrops_for: (u32, Option<String>),
     source: String,
     load_ms: f32,
     /// Selectable classes: (class index, name).
@@ -239,7 +241,9 @@ struct PlannerApp {
 }
 
 impl PlannerApp {
-    fn new(tree: PassiveTree, art: Art, source: String, load_ms: f32) -> Self {
+    fn new(mut tree: PassiveTree, art: Art, source: String, load_ms: f32) -> Self {
+        // Ascendancies are shown in the central class circle, as in the game.
+        tree.center_ascendancies();
         // Placeholder classes (no ascendancies) are hidden when real ones exist.
         let has_asc = tree.classes.iter().any(|c| !c.ascendancies.is_empty());
         let mut classes: Vec<(u32, String)> = tree
@@ -270,11 +274,12 @@ impl PlannerApp {
         let focus = Focus::new(&tree);
         let stats = StatsPanel::new(&tree);
         let marks = vec![Mark::None; tree.nodes.len()];
-        let backdrops = backdrops(&tree, class);
         Self {
             tree,
             art,
-            backdrops,
+            // Built on the first frame by `sync_backdrops`.
+            backdrops: Vec::new(),
+            backdrops_for: (u32::MAX, None),
             source,
             load_ms,
             classes,
@@ -306,27 +311,39 @@ impl PlannerApp {
 
     fn set_class(&mut self, class: u32) {
         if let Some(start) = self.tree.class_start(class) {
+            // The camera stays put; the centre art follows in `sync_backdrops`.
             self.class = class;
-            self.backdrops = backdrops(&self.tree, class);
             self.alloc = Allocation::new(&self.tree, start);
             self.alloc_version += 1;
-            self.view.focus(self.tree.node(start).pos);
         }
     }
 
     fn apply_import(&mut self, imp: share::Imported) {
         self.class = imp.class;
-        self.backdrops = backdrops(&self.tree, imp.class);
         self.alloc = imp.alloc;
         self.alloc_version += 1;
         self.view.fit();
     }
 
     fn set_ascendancy(&mut self, id: Option<String>) {
+        // The ascendancy is drawn in the centre circle; the camera stays put.
         self.alloc.set_ascendancy(&self.tree, id.as_deref());
         self.alloc_version += 1;
-        if let Some(start) = id.and_then(|id| self.tree.ascendancy_start(&id)) {
-            self.view.focus(self.tree.node(start).pos);
+    }
+
+    /// Rebuild the centre art when the class or ascendancy changed, whatever
+    /// changed it (toolbar, import, saved build).
+    fn sync_backdrops(&mut self) {
+        let asc = self.alloc.ascendancy();
+        if self.backdrops_for.0 == self.class && self.backdrops_for.1.as_deref() == asc {
+            return;
+        }
+        self.backdrops = backdrops(&self.tree, self.class, asc);
+        self.backdrops_for = (self.class, asc.map(str::to_owned));
+        if let Some(c) = self.tree.classes.get(self.class as usize) {
+            // Only this class's art is drawn, so only it is kept at full size.
+            self.art
+                .want_full(&format!("background-{}", c.name.to_lowercase()));
         }
     }
 
@@ -619,18 +636,15 @@ impl PlannerApp {
     }
 }
 
-/// Large art under the tree: the selected class's portrait inside the
-/// central ring, the ring itself, its "active" marker rotated toward the
-/// selected start, and every ascendancy background (at start + offset).
-fn backdrops(tree: &PassiveTree, class: u32) -> Vec<Backdrop> {
+/// Large art under the tree, all in the central ring: the selected
+/// ascendancy's background (or the class portrait when none is picked), the
+/// ring itself, and its "active" marker rotated toward the selected start.
+/// The ascendancy nodes sit on top of their art (see
+/// `PassiveTree::center_ascendancies`).
+fn backdrops(tree: &PassiveTree, class: u32, ascendancy: Option<&str>) -> Vec<Backdrop> {
     let mut out = Vec::new();
-    let starts = tree.class_starts();
-    if !starts.is_empty() {
-        let (sx, sy) = starts.iter().fold((0.0, 0.0), |(x, y), &(_, n)| {
-            (x + tree.node(n).pos.x, y + tree.node(n).pos.y)
-        });
-        let k = starts.len() as f32;
-        let center = Pos::new(sx / k, sy / k);
+    if !tree.class_starts().is_empty() {
+        let center = tree.center();
         let mut add = |atlas: String, key: String, rotation: f32| {
             out.push(Backdrop {
                 atlas,
@@ -641,9 +655,13 @@ fn backdrops(tree: &PassiveTree, class: u32) -> Vec<Backdrop> {
             });
         };
         if let Some(c) = tree.classes.get(class as usize) {
+            // Class0 is the base class art; ascendancy i uses Class{i+1}.
+            let art = ascendancy
+                .and_then(|id| c.ascendancies.iter().position(|a| a.id == id))
+                .map_or(0, |i| i + 1);
             add(
                 format!("background-{}", c.name.to_lowercase()),
-                format!("class{}:Class0", c.name),
+                format!("class{}:Class{art}", c.name),
                 0.0,
             );
         }
@@ -659,22 +677,6 @@ fn backdrops(tree: &PassiveTree, class: u32) -> Vec<Backdrop> {
                 "startNode:MainCircleActive".into(),
                 angle,
             );
-        }
-    }
-    for class in &tree.classes {
-        for (i, asc) in class.ascendancies.iter().enumerate() {
-            let Some(start) = tree.ascendancy_start(&asc.id) else {
-                continue;
-            };
-            let p = tree.node(start).pos;
-            out.push(Backdrop {
-                atlas: format!("background-{}", class.name.to_lowercase()),
-                // Class0 is the base class art; ascendancy i uses Class{i+1}.
-                key: format!("class{}:Class{}", class.name, i + 1),
-                center: Pos::new(p.x + asc.offset[0], p.y + asc.offset[1]),
-                ascendancy: Some(asc.id.clone()),
-                rotation: 0.0,
-            });
         }
     }
     out
@@ -754,6 +756,7 @@ impl eframe::App for PlannerApp {
         self.focus
             .update(&self.tree, &self.search, &self.search_index);
 
+        self.sync_backdrops();
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
             // The preview reflects the previous frame's hover; it is recomputed
             // below if the hover changed, so it lags at most one frame.

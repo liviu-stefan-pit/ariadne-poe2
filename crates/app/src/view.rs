@@ -161,6 +161,12 @@ pub struct TreeView {
     /// Mastery nodes with the other members of their group.
     masteries: Vec<(NodeIdx, Vec<NodeIdx>)>,
     keys: Vec<NodeKeys>,
+    /// Per node: 0 for the main tree, else 1 + index into `asc_ids`. All
+    /// ascendancies share the centre, so only the selected one is shown.
+    asc: Vec<u16>,
+    asc_ids: Vec<String>,
+    /// `asc` value of the selected ascendancy this frame (0 = none).
+    asc_sel: u16,
     /// Reused every frame to avoid allocating.
     visible_buf: Vec<NodeIdx>,
     /// Camera: world point at the canvas center, and pixels per world unit.
@@ -303,8 +309,26 @@ impl TreeView {
                 )
             })
             .collect();
+        let mut asc_ids: Vec<String> = Vec::new();
+        let asc = tree
+            .nodes
+            .iter()
+            .map(|n| match &n.ascendancy {
+                None => 0,
+                Some(a) => match asc_ids.iter().position(|x| x == a) {
+                    Some(k) => k as u16 + 1,
+                    None => {
+                        asc_ids.push(a.clone());
+                        asc_ids.len() as u16
+                    }
+                },
+            })
+            .collect();
         Self {
             index: RTree::bulk_load(points),
+            asc,
+            asc_ids,
+            asc_sel: 0,
             radii,
             edge_bounds,
             masteries,
@@ -325,6 +349,12 @@ impl TreeView {
     /// Hidden by focus mode (allocated nodes are never hidden).
     fn is_hidden(look: &Look, alloc: &Allocation, i: NodeIdx) -> bool {
         look.nodes[i as usize] & HIDDEN != 0 && !alloc.is_allocated(i) && !look.show_hidden
+    }
+
+    /// Node of an ascendancy other than the selected one: not drawn or hit.
+    fn off_asc(&self, i: NodeIdx) -> bool {
+        let a = self.asc[i as usize];
+        a != 0 && a != self.asc_sel
     }
 
     pub fn focus(&mut self, p: Pos) {
@@ -384,6 +414,10 @@ impl TreeView {
             self.fit_to(tree, rect);
             self.needs_fit = false;
         }
+        self.asc_sel = alloc
+            .ascendancy()
+            .and_then(|a| self.asc_ids.iter().position(|x| x == a))
+            .map_or(0, |k| k as u16 + 1);
 
         // --- camera input ---
         if response.dragged() {
@@ -412,6 +446,7 @@ impl TreeView {
             let hit = self
                 .index
                 .nearest_neighbor_iter([w.x, w.y])
+                .filter(|h| !self.off_asc(h.data))
                 .take(6)
                 .find(|h| !Self::is_hidden(look, alloc, h.data))?;
             let i = hit.data;
@@ -539,7 +574,7 @@ impl TreeView {
         for (i, others) in &self.masteries {
             let n = tree.node(*i);
             let k = &self.keys[*i as usize];
-            if !f.visible_around(n.pos, 300.0) {
+            if self.off_asc(*i) || !f.visible_around(n.pos, 300.0) {
                 continue;
             }
             let lit = others.iter().any(|&m| alloc.is_allocated(m));
@@ -565,6 +600,8 @@ impl TreeView {
         for ((e, bb), &le) in tree.edges.iter().zip(&self.edge_bounds).zip(&look.edges) {
             if e.hidden
                 || !f.visible(*bb)
+                || self.off_asc(e.a)
+                || self.off_asc(e.b)
                 || (le & HIDDEN != 0
                     && (Self::is_hidden(look, alloc, e.a) || Self::is_hidden(look, alloc, e.b)))
             {
@@ -619,7 +656,7 @@ impl TreeView {
         for &i in &visible {
             let n = tree.node(i);
             let kind = n.kind();
-            if kind == NodeKind::ClassStart || Self::is_hidden(look, alloc, i) {
+            if kind == NodeKind::ClassStart || self.off_asc(i) || Self::is_hidden(look, alloc, i) {
                 continue;
             }
             nodes_drawn += 1;
@@ -724,7 +761,7 @@ impl TreeView {
 
         for &i in &look.rings {
             let p = tree.node(i).pos;
-            if f.visible_around(p, 200.0) {
+            if !self.off_asc(i) && f.visible_around(p, 200.0) {
                 search_ring(painter, f.to_screen(p), self.radii[i as usize] * z);
             }
         }
@@ -753,6 +790,8 @@ impl TreeView {
         for ((e, bb), &le) in tree.edges.iter().zip(&self.edge_bounds).zip(&look.edges) {
             if e.hidden
                 || !f.visible(*bb)
+                || self.off_asc(e.a)
+                || self.off_asc(e.b)
                 || (le & HIDDEN != 0
                     && (Self::is_hidden(look, alloc, e.a) || Self::is_hidden(look, alloc, e.b)))
             {
@@ -812,7 +851,7 @@ impl TreeView {
         let mut nodes_drawn = 0;
         let mut shapes = Vec::new();
         for i in self.visible_nodes(f) {
-            if Self::is_hidden(look, alloc, i) {
+            if self.off_asc(i) || Self::is_hidden(look, alloc, i) {
                 continue;
             }
             nodes_drawn += 1;
