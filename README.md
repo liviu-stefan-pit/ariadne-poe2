@@ -5,6 +5,23 @@ drawn from GGG's official tree export with GGG's own art.
 
 > This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
 
+## Installing
+
+Download `Ariadne-Setup-<version>.exe` from the **Releases** page and run it. It installs for the current user only
+(no admin prompt) into `%LOCALAPPDATA%\Programs\Ariadne`, and offers these options:
+
+- **Desktop shortcut** (on by default); a Start Menu entry is always added.
+- **Let Claude Code control Ariadne (MCP server)** (on by default): if `claude` is on your PATH it runs
+  `claude mcp add --scope user ariadne -- "<install dir>\Ariadne.exe" --mcp`; otherwise it shows that command to run later.
+  See `docs/agent-api.md`.
+- **Launch Ariadne** on the last page.
+
+Uninstall from Windows Settings > Apps. It removes the program, shortcuts and the Claude Code registration, and asks
+whether to also delete the downloaded tree data in `%LOCALAPPDATA%\Ariadne`.
+
+To build the installer yourself: `winget install --id JRSoftware.InnoSetup -e --silent`, then
+`powershell -File tools/build-installer.ps1` (output: `dist/Ariadne-Setup-<version>.exe`).
+
 ## Download
 
 Grab `Ariadne-<version>-windows-x64.zip` from the repository's **Releases** page, unzip it and run `Ariadne.exe`.
