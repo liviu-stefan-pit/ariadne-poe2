@@ -6,6 +6,7 @@ pub mod geometry;
 pub mod ggg;
 pub mod loader;
 pub mod raw;
+pub mod stats;
 pub mod synthetic;
 pub mod tree;
 

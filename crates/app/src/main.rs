@@ -14,6 +14,7 @@ mod focus;
 mod presets;
 mod rules;
 mod search;
+mod stats;
 mod theme;
 mod view;
 
@@ -29,6 +30,7 @@ use web_time::Instant;
 use art::Art;
 use focus::Focus;
 use search::{Search, SearchIndex};
+use stats::StatsPanel;
 
 pub const DEFAULT_DATA_DIR: &str = "data/upstream/poe2-skilltree-export";
 
@@ -197,6 +199,7 @@ struct PlannerApp {
     search: Search,
     search_index: SearchIndex,
     focus: Focus,
+    stats: StatsPanel,
     marks: Vec<Mark>,
     marked: Vec<NodeIdx>,
     preview_for: Option<NodeIdx>,
@@ -238,6 +241,7 @@ impl PlannerApp {
         let view = TreeView::new(&tree);
         let search_index = SearchIndex::new(&tree);
         let focus = Focus::new(&tree);
+        let stats = StatsPanel::new(&tree);
         let marks = vec![Mark::None; tree.nodes.len()];
         let backdrops = backdrops(&tree, class);
         Self {
@@ -253,6 +257,7 @@ impl PlannerApp {
             search: Search::default(),
             search_index,
             focus,
+            stats,
             marks,
             marked: Vec::new(),
             preview_for: None,
@@ -293,17 +298,20 @@ impl PlannerApp {
             self.marks[n as usize] = Mark::None;
         }
         self.marked.clear();
+        self.stats.clear_delta();
         if let Some(n) = hovered {
             if self.alloc.is_allocated(n) {
                 self.marked = self.alloc.refund_set(&self.tree, n);
                 for &m in &self.marked {
                     self.marks[m as usize] = Mark::Refund;
                 }
+                self.stats.set_delta(&self.marked, false);
             } else if let Some(path) = self.alloc.path_to(&self.tree, n) {
                 for &m in &path {
                     self.marks[m as usize] = Mark::Path;
                 }
                 self.marked = path;
+                self.stats.set_delta(&self.marked, true);
             }
         }
         self.preview_for = hovered;
@@ -461,6 +469,7 @@ impl PlannerApp {
                     for s in &node.stats {
                         ui.label(RichText::new(s).color(Color32::from_rgb(140, 160, 230)));
                     }
+                    stats::delta_ui(ui, &self.stats.delta);
                     ui.separator();
                     let hint = if self.alloc.is_allocated(n) {
                         let k = self.marked.len();
@@ -562,9 +571,12 @@ impl eframe::App for PlannerApp {
                 }
                 ui.separator();
                 self.focus.ui(ui);
+                self.stats.toggle(ui);
             });
         });
         self.focus.side_panel(ui, &self.tree, &self.search_index);
+        self.stats.update(&self.alloc, self.alloc_version);
+        self.stats.side_panel(ui);
         self.focus
             .update(&self.tree, &self.search, &self.search_index);
 
