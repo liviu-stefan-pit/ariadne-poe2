@@ -95,6 +95,18 @@ Whichever lands second rebases.
   hidden sockets; switch it to keep them with a "revealed by jewel" flag and show them once the unlocking jewel is
   socketed (Opus).
 - **K Build sources**: open-in-browser links to build sites, import from pasted links only (Haiku).
+- **S Agent control API (MCP)**: start after the current UI batch (ascendancy centre, search/hide/attribute fixes)
+  is merged. Goal: an AI agent (e.g. Claude, driven by voice) can open Ariadne, understand what is on screen and act
+  on it: "allocate this node and that one, then propose changes for the rest".
+  - One command layer: every user action (allocate, refund, hide/unhide, pick attribute, search, set class or
+    ascendancy, import/export, camera focus) becomes a named command that both the UI and the API call, so the two
+    never drift apart.
+  - A small MCP server inside the app (opt-in setting, localhost only, off by default, no network exposure), with
+    tools to read state (build, points, stats, node details by name or id, search results, what is visible) and
+    tools to run the commands above. Suggestions (O) and the calc engine (J) are exposed as read tools.
+  - The app ships its own short description of what it does and its commands, so an agent needs no extra docs.
+  - Must cost nothing when off; when on, API calls run between frames and never stall rendering (Opus for the
+    command layer and design, Sonnet for the tool wrappers).
 
 ## Publishing
 
