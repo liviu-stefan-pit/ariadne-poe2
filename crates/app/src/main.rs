@@ -9,6 +9,10 @@
 //! at `data/upstream/poe2-skilltree-export`, else from a per-user cache that is
 //! downloaded from GGG's GitHub on first run; failing that, a synthetic tree.
 
+// Release builds are a windowed program: no console window opens next to the app. Agent mode
+// (`--mcp`) still works, since Claude Code hands the process its own stdin/stdout pipes.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 #[cfg(not(target_arch = "wasm32"))]
 mod agent;
 mod art;
