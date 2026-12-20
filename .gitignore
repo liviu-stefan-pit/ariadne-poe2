@@ -10,3 +10,6 @@
 *.swp
 Thumbs.db
 .DS_Store
+
+# Tree packs are derived from GGG's unlicensed export (built by crates/tree-compiler).
+/data/packs/

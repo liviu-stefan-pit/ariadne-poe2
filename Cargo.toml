@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/tree-data", "crates/planner-core", "crates/app", "crates/build-codec"]
+members = ["crates/tree-data", "crates/planner-core", "crates/app", "crates/build-codec", "crates/tree-compiler"]
 
 [workspace.package]
 version = "0.1.0"
