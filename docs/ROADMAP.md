@@ -76,6 +76,11 @@ Whichever lands second rebases.
   level breakpoints, follow-along view while playing; maps onto `.build` `level_interval` on export (Sonnet, needs B, C).
 - **E+ Hover stat change** (user priority 3): the hover tooltip already shows the node and the path to it; add the
   total stat change of allocating that path (or refunding), as part of package E (Sonnet).
+- **P Modern dark theme** (user asked; next batch): replace the light menu bar with a dark, modern look that matches
+  the tree: one `crates/app/src/theme.rs` that sets egui `Visuals`/`Style` once at startup (dark panels, soft rounded
+  corners, spacing, one accent colour matching the soft-green highlight, a clean font), dark window title bar on
+  Windows if eframe allows it. Zero per-frame cost: colours and spacing only, no shaders, blur or animations, no extra
+  startup time beyond a font if one is embedded. Measure before/after (Sonnet).
 - **O Node suggestions** (optional, off by default, no AI; drop it if it can't be made reliable):
   - *Stage 1, affinity:* read the stat ids of allocated nodes (RePoE gives numeric stat ids per node), weight them into
     a build profile (e.g. projectile damage, attack speed, Whirlwind-related), score reachable nodes by profile match
