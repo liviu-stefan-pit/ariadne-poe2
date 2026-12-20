@@ -144,8 +144,12 @@ mod native {
         let options = eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
                 .with_title("Ariadne")
-                .with_inner_size([1400.0, 900.0]),
+                // Fits a 1080p screen at 125% scaling, so `centered` works.
+                .with_inner_size([1280.0, 760.0])
+                .with_min_inner_size([800.0, 500.0]),
             renderer: eframe::Renderer::Wgpu,
+            // Open in the middle of the screen, not where Windows cascades it.
+            centered: true,
             ..Default::default()
         };
         let describe = source.describe();
