@@ -14,6 +14,7 @@ mod focus;
 mod presets;
 mod rules;
 mod search;
+mod theme;
 mod view;
 
 use std::collections::VecDeque;
@@ -131,6 +132,7 @@ mod native {
             "Ariadne",
             options,
             Box::new(move |cc| {
+                theme::apply(&cc.egui_ctx);
                 let art = match &assets {
                     Some(dir) => Art::load_dir(&cc.egui_ctx, dir),
                     None => Art::empty(),
