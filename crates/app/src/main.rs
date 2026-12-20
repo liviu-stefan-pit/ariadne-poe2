@@ -9,6 +9,8 @@
 //! generated.
 
 mod art;
+mod focus;
+mod search;
 mod view;
 
 use std::collections::VecDeque;
@@ -21,6 +23,8 @@ use view::{Backdrop, Event, Mark, TreeView};
 use web_time::Instant;
 
 use art::Art;
+use focus::Focus;
+use search::{Search, SearchIndex};
 
 pub const DEFAULT_DATA_DIR: &str = "data/upstream/poe2-skilltree-export";
 
@@ -162,6 +166,9 @@ struct PlannerApp {
     class: u32,
     alloc: Allocation,
     view: TreeView,
+    search: Search,
+    search_index: SearchIndex,
+    focus: Focus,
     marks: Vec<Mark>,
     marked: Vec<NodeIdx>,
     preview_for: Option<NodeIdx>,
@@ -187,6 +194,8 @@ impl PlannerApp {
         let start = tree.class_start(class).unwrap_or(0);
         let alloc = Allocation::new(&tree, start);
         let view = TreeView::new(&tree);
+        let search_index = SearchIndex::new(&tree);
+        let focus = Focus::new(&tree);
         let marks = vec![Mark::None; tree.nodes.len()];
         let backdrops = backdrops(&tree, class);
         Self {
@@ -199,6 +208,9 @@ impl PlannerApp {
             class,
             alloc,
             view,
+            search: Search::default(),
+            search_index,
+            focus,
             marks,
             marked: Vec::new(),
             preview_for: None,
@@ -434,12 +446,22 @@ impl eframe::App for PlannerApp {
         self.art.poll(ctx);
         let fps = self.fps();
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
+        egui::Panel::top("search").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                if let Some(n) = self.search.ui(ui, &self.tree, &self.search_index) {
+                    self.view.focus(self.tree.node(n).pos);
+                }
+                ui.separator();
+                self.focus.ui(ui);
+            });
+        });
+        self.focus.update(&self.search, &self.search_index);
 
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
             // The preview reflects the previous frame's hover; it is recomputed
             // below if the hover changed, so it lags at most one frame.
             let (response, event) =
-                self.view.show(ui, &self.tree, &self.alloc, &self.marks, &self.art, &self.backdrops);
+                self.view.show(ui, &self.tree, &self.alloc, &self.marks, &self.focus.look, &self.art, &self.backdrops);
             match event {
                 Some(Event::Allocate(n)) => {
                     match self.alloc.allocate_path(&self.tree, n) {
@@ -453,6 +475,7 @@ impl eframe::App for PlannerApp {
                     self.status.clear();
                     self.alloc_version += 1;
                 }
+                Some(Event::Hide(n, group)) => self.focus.toggle_hidden(n, group),
                 None => {}
             }
             let changed = self.view.hovered != self.preview_for || self.preview_version != self.alloc_version;

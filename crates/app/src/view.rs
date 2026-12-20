@@ -15,6 +15,7 @@ use tree_data::geometry::point_on_circle;
 use tree_data::{EdgeShape, NodeIdx, NodeKind, PassiveTree, Pos};
 
 use crate::art::{Art, Sprite, WORLD_PER_PX};
+use crate::focus::{FADED, HIDDEN, RING};
 
 type IndexedPoint = GeomWithData<[f32; 2], NodeIdx>;
 
@@ -29,6 +30,9 @@ pub enum Mark {
     Refund,
 }
 
+/// Tint for nodes and edges faded by focus mode.
+const DIM: Color32 = Color32::from_rgb(80, 80, 88);
+
 pub struct Palette;
 
 impl Palette {
@@ -42,6 +46,7 @@ impl Palette {
     pub const EDGE: Color32 = Color32::from_rgb(52, 54, 64);
     pub const EDGE_PATHABLE: Color32 = Color32::from_rgb(110, 112, 125);
     pub const HOVER: Color32 = Color32::WHITE;
+    pub const SEARCH: Color32 = Color32::from_rgb(255, 60, 200);
 }
 
 /// Node radius in world units (vector style and hit testing).
@@ -106,6 +111,8 @@ pub struct DrawStats {
 pub enum Event {
     Allocate(NodeIdx),
     Refund(NodeIdx),
+    /// Alt+click: hide the node (or, with Shift, its group).
+    Hide(NodeIdx, bool),
 }
 
 pub struct TreeView {
@@ -236,6 +243,11 @@ impl TreeView {
         self.needs_fit = true;
     }
 
+    /// Hidden by focus mode (allocated nodes are never hidden).
+    fn is_hidden(look: &[u8], alloc: &Allocation, i: NodeIdx) -> bool {
+        look[i as usize] & HIDDEN != 0 && !alloc.is_allocated(i)
+    }
+
     pub fn focus(&mut self, p: Pos) {
         self.center = p;
         self.zoom = self.zoom.max(0.12);
@@ -257,13 +269,15 @@ impl TreeView {
         self.zoom = (rect.width() / size.x).min(rect.height() / size.y) * 0.95;
     }
 
-    /// Handle input and paint. `marks` is indexed by node.
+    /// Handle input and paint. `marks` and `look` are indexed by node.
+    #[allow(clippy::too_many_arguments)]
     pub fn show(
         &mut self,
         ui: &mut Ui,
         tree: &PassiveTree,
         alloc: &Allocation,
         marks: &[Mark],
+        look: &[u8],
         art: &Art,
         backdrops: &[Backdrop],
     ) -> (Response, Option<Event>) {
@@ -298,14 +312,16 @@ impl TreeView {
                 return None;
             }
             let w = self.to_world(rect, cursor);
-            let hit = self.index.nearest_neighbor([w.x, w.y])?;
+            let hit = self.index.nearest_neighbor_iter([w.x, w.y]).take(6).find(|h| !Self::is_hidden(look, alloc, h.data))?;
             let i = hit.data;
             let p = hit.geom();
             let dist = ((p[0] - w.x).powi(2) + (p[1] - w.y).powi(2)).sqrt();
             let reach = self.radii[i as usize].max(7.0 / self.zoom);
             (dist <= reach).then_some(i)
         });
+        let (alt, shift) = ui.input(|i| (i.modifiers.alt, i.modifiers.shift));
         let event = match self.hovered {
+            Some(n) if response.clicked() && alt => Some(Event::Hide(n, shift)),
             Some(n) if response.clicked() => Some(Event::Allocate(n)),
             Some(n) if response.secondary_clicked() => Some(Event::Refund(n)),
             _ => None,
@@ -324,9 +340,9 @@ impl TreeView {
         };
         painter.rect_filled(rect, 0.0, Palette::BG);
         if art.has("frame") && art.has("line") && art.has("skills") {
-            self.paint_art(&painter, &frame, tree, alloc, marks, art, backdrops);
+            self.paint_art(&painter, &frame, tree, alloc, marks, look, art, backdrops);
         } else {
-            self.paint_vector(&painter, &frame, tree, alloc, marks);
+            self.paint_vector(&painter, &frame, tree, alloc, marks, look);
         }
         self.stats.paint_ms = t0.elapsed().as_secs_f32() * 1000.0;
         (response, event)
@@ -345,6 +361,7 @@ impl TreeView {
         tree: &PassiveTree,
         alloc: &Allocation,
         marks: &[Mark],
+        look: &[u8],
         art: &Art,
         backdrops: &[Backdrop],
     ) {
@@ -414,13 +431,16 @@ impl TreeView {
         let mut lines = Layer::default();
         let mut edges_drawn = 0;
         for (e, bb) in tree.edges.iter().zip(&self.edge_bounds) {
-            if e.hidden || !f.visible(*bb) {
+            if e.hidden || !f.visible(*bb) || Self::is_hidden(look, alloc, e.a) || Self::is_hidden(look, alloc, e.b) {
                 continue;
             }
             edges_drawn += 1;
             let (aa, ab) = (alloc.is_allocated(e.a), alloc.is_allocated(e.b));
             let (ma, mb) = (marks[e.a as usize], marks[e.b as usize]);
-            let (state, tint) = if ma == Mark::Refund || mb == Mark::Refund {
+            let faded = (look[e.a as usize] | look[e.b as usize]) & FADED != 0 && !(aa && ab);
+            let (state, tint) = if faded {
+                (0, DIM)
+            } else if ma == Mark::Refund || mb == Mark::Refund {
                 (2, Palette::REFUND)
             } else if aa && ab {
                 (2, white)
@@ -449,7 +469,7 @@ impl TreeView {
         for i in visible {
             let n = tree.node(i);
             let kind = n.kind();
-            if kind == NodeKind::ClassStart {
+            if kind == NodeKind::ClassStart || Self::is_hidden(look, alloc, i) {
                 continue;
             }
             nodes_drawn += 1;
@@ -462,7 +482,14 @@ impl TreeView {
             } else {
                 0
             };
-            let tint = if mark == Mark::Refund { Palette::REFUND } else { white };
+            let faded = look[i as usize] & FADED != 0 && !allocated && mark == Mark::None;
+            let tint = if mark == Mark::Refund {
+                Palette::REFUND
+            } else if faded {
+                DIM
+            } else {
+                white
+            };
             let c = f.to_screen(n.pos);
 
             let k = &self.keys[i as usize];
@@ -482,6 +509,13 @@ impl TreeView {
         icons.paint(painter);
         frames.paint(painter);
 
+        for (i, _) in look.iter().enumerate().filter(|(_, l)| **l & RING != 0) {
+            let i = i as NodeIdx;
+            let p = tree.node(i).pos;
+            if f.visible_around(p, 200.0) {
+                painter.circle_stroke(f.to_screen(p), self.radii[i as usize] * z + 5.0, Stroke::new(3.0, Palette::SEARCH));
+            }
+        }
         if let Some(h) = self.hovered {
             let c = f.to_screen(tree.node(h).pos);
             let r = self.radii[h as usize] * z;
@@ -491,19 +525,30 @@ impl TreeView {
         self.stats.edges = edges_drawn;
     }
 
-    fn paint_vector(&mut self, painter: &Painter, f: &Frame, tree: &PassiveTree, alloc: &Allocation, marks: &[Mark]) {
+    fn paint_vector(
+        &mut self,
+        painter: &Painter,
+        f: &Frame,
+        tree: &PassiveTree,
+        alloc: &Allocation,
+        marks: &[Mark],
+        look: &[u8],
+    ) {
         let px = |world: f32, min_px: f32| (world * f.zoom).max(min_px);
         let mut dim = Vec::new();
         let mut lit = Vec::new();
         let mut edges_drawn = 0;
         for (e, bb) in tree.edges.iter().zip(&self.edge_bounds) {
-            if e.hidden || !f.visible(*bb) {
+            if e.hidden || !f.visible(*bb) || Self::is_hidden(look, alloc, e.a) || Self::is_hidden(look, alloc, e.b) {
                 continue;
             }
             edges_drawn += 1;
             let (aa, ab) = (alloc.is_allocated(e.a), alloc.is_allocated(e.b));
             let (ma, mb) = (marks[e.a as usize], marks[e.b as usize]);
-            let (color, width, bucket) = if ma == Mark::Refund || mb == Mark::Refund {
+            let faded = (look[e.a as usize] | look[e.b as usize]) & FADED != 0 && !(aa && ab);
+            let (color, width, bucket) = if faded {
+                (Color32::from_gray(30), px(6.0, 1.0), &mut dim)
+            } else if ma == Mark::Refund || mb == Mark::Refund {
                 (Palette::REFUND, px(10.0, 2.0), &mut lit)
             } else if (ma == Mark::Path || aa) && (mb == Mark::Path || ab) && !(aa && ab) {
                 (Palette::PATH, px(10.0, 2.0), &mut lit)
@@ -534,6 +579,9 @@ impl TreeView {
         let mut nodes_drawn = 0;
         let mut shapes = Vec::new();
         for i in self.visible_nodes(f) {
+            if Self::is_hidden(look, alloc, i) {
+                continue;
+            }
             nodes_drawn += 1;
             let node = tree.node(i);
             let kind = node.kind();
@@ -547,7 +595,15 @@ impl TreeView {
                 Mark::None if alloc.is_pathable(tree, i) => Palette::PATHABLE,
                 Mark::None => Palette::UNALLOCATED,
             };
+            let fill = if look[i as usize] & FADED != 0 && marks[i as usize] == Mark::None && !alloc.is_allocated(i) {
+                fill.gamma_multiply(0.3)
+            } else {
+                fill
+            };
             shapes.push(Shape::circle_filled(c, r, fill));
+            if look[i as usize] & RING != 0 {
+                shapes.push(Shape::circle_stroke(c, r + 4.0, Stroke::new(3.0, Palette::SEARCH)));
+            }
             let ring = match kind {
                 NodeKind::Notable | NodeKind::JewelSocket | NodeKind::AscendancyNotable => {
                     Some(Color32::from_rgb(150, 130, 90))
