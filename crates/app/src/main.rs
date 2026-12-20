@@ -22,6 +22,7 @@ mod levelling;
 mod presets;
 mod rules;
 mod search;
+mod session;
 mod settings;
 mod share;
 mod shortcuts;
@@ -184,6 +185,10 @@ mod native {
                     None => Art::empty(),
                 };
                 let mut app = PlannerApp::new(tree, art, describe, load_ms);
+                // Benchmarks start from a clean tree and never touch the saved session.
+                if app.bench.is_none() {
+                    app.load_session();
+                }
                 if let Some(host) = agent_host.take() {
                     // Already serving stdio; its first request waits in the channel.
                     app.agent = host;
@@ -271,6 +276,7 @@ struct PlannerApp {
     bench: Option<bench::Bench>,
     status: String,
     share: share::Share,
+    autosave: session::Autosave,
     /// Agent control API (MCP); see `agent`.
     #[cfg(not(target_arch = "wasm32"))]
     agent: agent::Host,
@@ -342,6 +348,7 @@ impl PlannerApp {
             bench: bench::Bench::from_env(),
             status: String::new(),
             share: Default::default(),
+            autosave: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             agent: Default::default(),
         }
@@ -762,6 +769,10 @@ fn attribute_line(line: &str, chosen: Option<Attribute>) -> String {
 }
 
 impl eframe::App for PlannerApp {
+    fn on_exit(&mut self) {
+        self.flush_session();
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = &ui.ctx().clone();
         self.art.poll(ctx);
@@ -823,6 +834,7 @@ impl eframe::App for PlannerApp {
             None => {}
         }
         self.act_all(ctx, &mut cmds);
+        self.autosave_tick(ctx);
         self.focus
             .update(&self.tree, &self.search, &self.search_index);
 

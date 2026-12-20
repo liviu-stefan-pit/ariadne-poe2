@@ -8,7 +8,7 @@ use crate::rules::RuleSpec;
 
 pub const EXT: &str = ".ariadne-filter.json";
 
-#[derive(Serialize, Deserialize, Clone, Default)]
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
 pub struct Preset {
     #[serde(default)]
     pub name: String,

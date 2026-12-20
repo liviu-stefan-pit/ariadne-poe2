@@ -196,7 +196,7 @@ impl Rule {
 }
 
 /// Rule as stored in a preset file.
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct RuleSpec {
     pub text: String,
     #[serde(default = "yes")]

@@ -103,7 +103,12 @@ impl PlannerApp {
             .then(|| self.alloc.iter().collect());
         let is_import = matches!(cmd, Command::Import(_));
         let clears_status = matches!(cmd, Command::Allocate(_) | Command::Refund(_));
+        // Everything but the search text is part of the saved session.
+        let persists = !matches!(cmd, Command::SetSearch(_));
         let result = self.run(cmd);
+        if persists {
+            self.autosave.mark();
+        }
         match &result {
             Ok(_) if clears_status => self.status.clear(),
             Err(e) if !is_import => self.status.clone_from(e),

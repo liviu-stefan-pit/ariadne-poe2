@@ -362,6 +362,13 @@ impl TreeView {
         self.zoom = self.zoom.max(0.12);
     }
 
+    /// Restore a saved camera; the view no longer fits itself on the first frame.
+    pub fn set_camera(&mut self, x: f32, y: f32, zoom: f32) {
+        self.center = Pos { x, y };
+        self.zoom = zoom;
+        self.needs_fit = false;
+    }
+
     pub fn center(&self) -> Pos {
         self.center
     }

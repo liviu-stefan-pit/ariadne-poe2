@@ -1,7 +1,6 @@
 //! Settings window (gear button). Everything here is opt-in and off by default.
 //!
-//! TODO: persist across runs once eframe's `persistence` feature is enabled
-//! (derive serde on [`Settings`] and save/load it through `eframe::Storage`).
+//! `node_suggestions` is saved with the session (see `session.rs`).
 
 #[derive(Default)]
 pub struct Settings {
