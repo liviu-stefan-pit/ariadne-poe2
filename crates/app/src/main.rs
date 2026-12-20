@@ -519,31 +519,31 @@ impl PlannerApp {
             }
             ui.separator();
         }
-        if !allocated && ui.button("Allocate").on_hover_text("Allocate this node and the path to it (left-click)").clicked() {
+        if !allocated && ui.add(egui::Button::new("Allocate").shortcut_text("Left-click")).clicked() {
             self.allocate_node(n);
             ui.close();
         }
-        if allocated && ui.button("Refund").on_hover_text("Refund this node and nodes that depend on it").clicked() {
+        if allocated && ui.button("Refund").clicked() {
             self.alloc.refund_cascade(&self.tree, n);
             self.status.clear();
             self.alloc_version += 1;
             ui.close();
         }
         if self.focus.is_manually_hidden(n) {
-            if ui.button("Unhide node").on_hover_text("Alt+click").clicked() {
+            if ui.add(egui::Button::new("Unhide node").shortcut_text("Alt+click")).clicked() {
                 self.focus.toggle_hidden(n, false);
                 ui.close();
             }
-            if ui.button("Unhide group").on_hover_text("Alt+Shift+click").clicked() {
+            if ui.add(egui::Button::new("Unhide group").shortcut_text("Alt+Shift+click")).clicked() {
                 self.focus.toggle_hidden(n, true);
                 ui.close();
             }
         } else {
-            if ui.button("Hide node").on_hover_text("Alt+click").clicked() {
+            if ui.add(egui::Button::new("Hide node").shortcut_text("Alt+click")).clicked() {
                 self.focus.toggle_hidden(n, false);
                 ui.close();
             }
-            if ui.button("Hide group").on_hover_text("Alt+Shift+click").clicked() {
+            if ui.add(egui::Button::new("Hide group").shortcut_text("Alt+Shift+click")).clicked() {
                 self.focus.toggle_hidden(n, true);
                 ui.close();
             }
@@ -801,7 +801,8 @@ impl eframe::App for PlannerApp {
             }
         });
 
-        if let Some(n) = self.view.hovered {
+        // No node tooltip while the node menu is open: it would cover the menu.
+        if let Some(n) = self.view.hovered.filter(|_| self.menu_node.is_none()) {
             self.tooltip(ctx, n);
         }
         for e in self.art.errors.drain(..) {

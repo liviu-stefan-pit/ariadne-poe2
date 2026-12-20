@@ -205,10 +205,12 @@ impl StatsPanel {
                 *sum.entry(id).or_default() += v;
             }
         }
-        let mark = if gain { "+" } else { "−" };
+        // Stat text carries its own sign ("+10 to Dexterity"), so gains get
+        // no marker (was "+ +10"); refunds keep a minus marker.
+        let mark = if gain { "" } else { "− " };
         let mut lines: Vec<(String, bool)> = sum
             .into_iter()
-            .map(|(id, v)| (format!("{mark} {}", self.index.display(id, v)), gain))
+            .map(|(id, v)| (format!("{mark}{}", self.index.display(id, v)), gain))
             .collect();
         lines.sort();
         self.delta = Delta { lines };

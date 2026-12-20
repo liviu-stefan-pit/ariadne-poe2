@@ -12,8 +12,8 @@ pub struct Settings {
 
 impl Settings {
     pub fn button(&mut self, ui: &mut egui::Ui) {
-        ui.toggle_value(&mut self.open, "⚙")
-            .on_hover_text("Settings");
+        // Plain text: the default egui font has no gear glyph (drew a box).
+        ui.toggle_value(&mut self.open, "Settings");
     }
 
     pub fn window(&mut self, ctx: &egui::Context) {

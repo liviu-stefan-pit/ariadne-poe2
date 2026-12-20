@@ -42,7 +42,7 @@ pub struct Shortcuts {
 
 impl Shortcuts {
     pub fn button(&mut self, ui: &mut egui::Ui) {
-        ui.toggle_value(&mut self.open, "? Shortcuts")
+        ui.toggle_value(&mut self.open, "Shortcuts (F1)")
             .on_hover_text("Mouse and keyboard controls (F1)");
     }
 
