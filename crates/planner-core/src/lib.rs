@@ -15,6 +15,7 @@
 
 mod budget;
 pub mod diff;
+pub mod order;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, VecDeque};

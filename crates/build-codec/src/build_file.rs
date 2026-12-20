@@ -141,6 +141,35 @@ impl Build {
         missing
     }
 
+    /// Write level windows onto passives already in the build. `intervals` maps node hash to
+    /// `[min_level, max_level]`.
+    ///
+    /// **Assumption:** GGG's `level_interval` is not documented in our notes; we write a two-element JSON
+    /// array `[min, max]` of player levels. Nodes without an entry are left as they are. Verify in-game.
+    pub fn set_level_intervals(
+        &mut self,
+        ids: &IdMap,
+        intervals: &std::collections::HashMap<NodeHash, [u8; 2]>,
+    ) {
+        for p in &mut self.passives {
+            let Some(iv) = ids.hash(p.id()).and_then(|h| intervals.get(&h)) else {
+                continue;
+            };
+            let value = Value::from(vec![iv[0], iv[1]]);
+            match p {
+                BuildPassive::Detailed(d) => d.level_interval = Some(value),
+                BuildPassive::Id(id) => {
+                    *p = BuildPassive::Detailed(PassiveDetail {
+                        id: std::mem::take(id),
+                        level_interval: Some(value),
+                        weapon_set: None,
+                        additional_text: None,
+                    })
+                }
+            }
+        }
+    }
+
     /// Resolve passives to an [`Allocation`]. Returns string ids unknown to `ids`.
     pub fn allocation(&self, ids: &IdMap, scheme: WeaponSetScheme) -> (Allocation, Vec<String>) {
         let (mut alloc, mut unknown) = (Allocation::default(), Vec::new());

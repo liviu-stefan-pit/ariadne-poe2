@@ -329,6 +329,10 @@ impl TreeView {
         self.zoom = self.zoom.max(0.12);
     }
 
+    pub fn center(&self) -> Pos {
+        self.center
+    }
+
     pub fn zoom(&self) -> f32 {
         self.zoom
     }
