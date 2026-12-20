@@ -1,0 +1,12 @@
+/target
+
+# GGG's official tree export: no licence, so keep it out of the repo.
+# Re-create with: git clone https://github.com/grindinggear/poe2-skilltree-export.git data/upstream/poe2-skilltree-export
+/data/upstream/
+
+# Editor / OS noise
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+.DS_Store

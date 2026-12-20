@@ -1,0 +1,55 @@
+# Roadmap and work split
+
+How the planner gets built without one giant session: small work packages, each with
+its own files, its own session (or subagent), and the cheapest model that can do it well.
+Research behind this: `reports/PoE2 passive tree data sources.md`.
+
+## Rules for every package
+
+- One package = one session, one git branch/worktree, one crate or module it owns.
+  Two sessions never edit the same files at the same time.
+- Tests only for critical logic (geometry, pathing, codecs, data loading). For UI,
+  run the app and look at it.
+- Every package ends with: `cargo build`, critical tests green, app launched and checked
+  if it touches the UI, short note of what changed.
+- An Opus review pass on each package before it is merged.
+
+## Model per kind of work
+
+| Kind of work | Model | Why |
+|---|---|---|
+| Architecture, allocation rules, rendering fidelity, calc engine, reviews | Opus | Subtle rules, easy to get wrong silently |
+| Normal features with a clear spec (UI panels, codecs, diff view, compiler) | Sonnet | Good quality at a fraction of the cost |
+| Mechanical work (README, CI, notices, lint fixes, data plumbing, renames) | Haiku | Fast, cheap, low risk |
+
+## Phase 0: in progress
+
+- **P0 Real tree with GGG art** (Opus, session `rust-scaffold`): workspace, loader for
+  `data/upstream/poe2-skilltree-export`, egui painter, sprites, pan/zoom/allocate.
+  Everything below waits for this to land.
+
+## Phase 1: parallel packages (each owns separate files)
+
+| Id | Package | Owns | Model | Depends on |
+|---|---|---|---|---|
+| A | Tree pack compiler: reads each tag 0.4.0..1.0.0, validates positions/edges, writes versioned packs | new crate `crates/tree-compiler` | Sonnet | P0 |
+| B | Interop: PoB code decode/encode, GGG `.build` read/write, tree URL v6/v7 | new crate `crates/build-codec` | Sonnet | P0 (node id map) |
+| C | Allocation rules: class/ascendancy pick, ascendancy points, 3 weapon sets, attribute choices, point budgets from data | `crates/planner-core` | Opus | P0 |
+| D | Find and focus: stat/name search with highlight, hide or fade nodes outside your focus, tag nodes by theme | `crates/app/src/search.rs`, `focus.rs` | Sonnet | P0 |
+| E | Stats panel: sum of allocated node stats, before/after preview on hover | `crates/app/src/stats.rs` (+ RePoE overlay later) | Sonnet | P0 |
+| F | Web build: wasm target, trunk setup, check loading GGG files from GitHub (CORS) | `web/`, build config | Sonnet | P0 |
+| G | Project hygiene: CI (build, clippy, tests), GGG non-affiliation notice, README | `.github/`, docs | Haiku | none |
+
+The UI packages (D, E) each get their own module and touch `main.rs` only to register a panel.
+Whichever lands second rebases.
+
+## Phase 2: after phase 1
+
+- **H Patch diff**: compare two tree versions, show added/removed/changed nodes (Sonnet).
+- **I Import/export UI**: paste a PoB code or link, export `.build` for the game (Sonnet, needs B and C).
+- **J Calc engine**: stats to numbers, starting small (Opus).
+- **K Build sources**: open-in-browser links to build sites, import from pasted links only (Haiku).
+
+## Open questions for later
+
+- Which `weapon_set` numbering the game reads in `.build` files (needs a PC with the game).
