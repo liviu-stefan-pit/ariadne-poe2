@@ -1,11 +1,28 @@
-# PoE2 Planner
+# Ariadne
 
-A Path of Exile 2 build planner written in Rust. The first piece is a fast, native passive skill tree.
+A fast, free, native build planner for Path of Exile 2, written in Rust. The first piece is the passive skill tree,
+drawn from GGG's official tree export with GGG's own art.
+
+> This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
+
+## Tree data
+
+The app reads GGG's official export from `data/upstream/poe2-skilltree-export` (not committed: it has no licence).
+Get it once with:
+
+```powershell
+git clone https://github.com/grindinggear/poe2-skilltree-export.git data/upstream/poe2-skilltree-export
+```
+
+Without it the app falls back to a synthetic tree. Research behind the data choices:
+`reports/PoE2 passive tree data sources.md`. Work plan: `docs/ROADMAP.md`.
 
 ## Run
 
 ```powershell
-cargo run -p app --release                        # synthetic tree, ~5000 nodes
+cargo run -p app --release                        # real tree from data/upstream (GGG export)
+cargo run -p app --release -- --data <dir>        # GGG export at another path
+cargo run -p app --release -- --synthetic         # synthetic tree, ~5000 nodes
 cargo run -p app --release -- --rings 12          # ~10500 nodes (stress test)
 cargo run -p app --release -- --tree tree.json    # load a tree in our JSON format
 cargo run -p app --release -- --dump tree.json    # write the synthetic tree as JSON and exit
@@ -29,9 +46,11 @@ crates/
     tree.rs        PassiveTree: dense NodeIdx, positions, adjacency, edge geometry
     geometry.rs    orbit math (x = gx + r·sin a, y = gy − r·cos a), arcs
     loader.rs      TreeSource trait, JsonFileSource, load()
+    ggg.rs         GggExportSource: GGG's data.json → RawTree (drops unreleased ascendancy slots)
     synthetic.rs   deterministic generator (rings of multi-orbit groups, class starts)
   planner-core/  Allocation: shortest path (multi-source BFS), refund rules, connectivity
   app/           eframe/egui (wgpu) desktop app
+    art.rs         GGG WebP sprite atlases + frame maps → egui textures
     view.rs        camera, R*-tree hit testing and culling, custom painter
     main.rs        CLI, app state, top bar, tooltip, hover preview
 ```
@@ -96,17 +115,7 @@ count, the tree is far within budget with plain egui shapes. No other stack was 
 `orbit_angles` lists explicit slot angles in radians, one list per orbit. An empty list means the slots are evenly
 spaced.
 
-## TODO: wiring real PoE2 data
+## Next
 
-- Add a `TreeSource` for the source the data research picks (most likely the Path of Building PoE2 `tree.json` /
-  `tree.lua` export, or our own extraction from the game files). It maps that format onto `RawTree`: skill hash → `id`,
-  `orbitIndex`, the `isNotable`/`isKeystone`/`isJewelSocket`/class-start/ascendancy fields → `flags`, `stats`, and
-  `constants.orbitRadii`/`skillsPerOrbit`.
-- Check the orbit angle tables PoE2 really uses. `Constants::poe_style()` copies the PoE1 16- and 40-slot tables, and
-  PoE2 has more orbits.
-- Check the sign convention of the connection `orbit` curvature hint against the in-game tree (`EdgeShape::arc_through`).
-- Ascendancy trees: separate positioning or offset, allocating inside one ascendancy, and the points budget.
-- PoE2-specific allocation rules: attribute nodes asking which attribute to take, weapon-set passives, and whether some
-  nodes connect only one way.
-- Art: node icons, frames, group backgrounds and connector sprites from the game files, using a texture atlas.
-- Search, highlighting, build save/load, and PoB build-code import/export.
+See `docs/ROADMAP.md`: tree packs per game version, PoB code and `.build` import/export, PoE2 allocation rules
+(ascendancy points, weapon sets, attribute choices), search and focus, stats panel, web build.
