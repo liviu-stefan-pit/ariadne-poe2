@@ -59,6 +59,15 @@ impl Suggest {
         self.for_version = Some(version);
     }
 
+    /// Suggestions on demand (agent API), whether or not the panel is enabled.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub fn compute(&mut self, tree: &PassiveTree, alloc: &Allocation, count: usize) -> Suggestions {
+        let scorer = self
+            .scorer
+            .get_or_insert_with(|| HeuristicScorer::new(tree));
+        suggest(tree, alloc, scorer, count)
+    }
+
     pub fn side_panel(&mut self, ui: &mut egui::Ui, tree: &PassiveTree) -> Option<Action> {
         self.hovered = None;
         if !self.open {

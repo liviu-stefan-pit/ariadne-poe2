@@ -3,6 +3,7 @@
 use egui::{Key, Modifiers};
 use tree_data::{NodeIdx, PassiveTree};
 
+use crate::command::Command;
 use crate::focus::tags_of;
 
 /// Lowercased `name + stats` per node, and the theme tags derived from it.
@@ -81,17 +82,26 @@ impl Search {
         !self.applied.trim().is_empty()
     }
 
-    /// Draws the search box. Returns a node to jump the camera to, if any.
-    pub fn ui(
-        &mut self,
-        ui: &mut egui::Ui,
-        tree: &PassiveTree,
-        index: &SearchIndex,
-    ) -> Option<NodeIdx> {
+    /// Set the query and recompute the hits (the search box and the agent API both use this).
+    pub fn set_query(&mut self, tree: &PassiveTree, index: &SearchIndex, query: &str) {
+        if self.query != query {
+            query.clone_into(&mut self.query);
+        }
+        if self.query != self.applied {
+            self.applied.clone_from(&self.query);
+            self.results = index.matches(tree, &self.query);
+            self.cursor = 0;
+            self.jumped = false;
+            self.version += 1;
+            // Typing only highlights; the camera never moves.
+        }
+    }
+
+    /// Draws the search box. Query changes and camera jumps go to `cmds`.
+    pub fn ui(&mut self, ui: &mut egui::Ui, cmds: &mut Vec<Command>) {
         if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::F)) {
             self.want_focus = true;
         }
-        let mut jump = None;
         ui.label("Search");
         let edit = egui::TextEdit::singleline(&mut self.query)
             .hint_text("name or stat, e.g. cold crit")
@@ -108,14 +118,8 @@ impl Search {
                 st.store(ui.ctx(), resp.id);
             }
         }
-        if self.query != self.applied {
-            self.applied.clone_from(&self.query);
-            self.results = index.matches(tree, &self.query);
-            self.cursor = 0;
-            self.jumped = false;
-            self.version += 1;
-            // Typing only highlights; the camera never moves.
-        }
+        // Results are current unless the text changed this frame.
+        let fresh = self.query == self.applied;
         if resp.has_focus() {
             let (enter, shift, down, up, esc) = ui.input(|i| {
                 (
@@ -131,7 +135,7 @@ impl Search {
                 resp.surrender_focus();
             }
             let n = self.results.len();
-            if n > 0 {
+            if fresh && n > 0 {
                 let step = if down || (enter && !shift) {
                     Some(1)
                 } else if up || (enter && shift) {
@@ -145,12 +149,15 @@ impl Search {
                         self.cursor = (self.cursor + s) % n;
                     }
                     self.jumped = true;
-                    jump = Some(self.results[self.cursor]);
+                    cmds.push(Command::FocusNode(self.results[self.cursor]));
                 }
             }
         }
         if ui.button("Clear").on_hover_text("Clear search").clicked() {
             self.query.clear();
+        }
+        if self.query != self.applied {
+            cmds.push(Command::SetSearch(self.query.clone()));
         }
         if self.is_active() {
             let n = self.results.len();
@@ -161,7 +168,6 @@ impl Search {
             };
             ui.label(text);
         }
-        jump
     }
 }
 

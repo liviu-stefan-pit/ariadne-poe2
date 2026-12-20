@@ -222,6 +222,25 @@ impl StatsPanel {
         self.delta = Delta { lines };
     }
 
+    /// Totals as display lines grouped like the Stats panel: (group title, sorted lines).
+    /// Call [`Self::update`] first. Used by the agent API.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub fn total_lines(&self) -> Vec<(&'static str, Vec<String>)> {
+        GROUPS
+            .iter()
+            .filter_map(|&(group, title)| {
+                let mut rows: Vec<String> = (0..self.index.keys.len() as u32)
+                    .filter(|&id| {
+                        self.index.groups[id as usize] == group && self.totals[id as usize] != 0.0
+                    })
+                    .map(|id| self.index.display(id, self.totals[id as usize]))
+                    .collect();
+                rows.sort();
+                (!rows.is_empty()).then_some((title, rows))
+            })
+            .collect()
+    }
+
     pub fn clear_delta(&mut self) {
         self.delta.lines.clear();
     }

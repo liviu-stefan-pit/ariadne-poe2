@@ -369,7 +369,7 @@ pub fn raw_url(link: &str) -> Option<String> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn fetch(url: &str) -> Result<String, String> {
+pub(crate) fn fetch(url: &str) -> Result<String, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .user_agent(concat!("Ariadne/", env!("CARGO_PKG_VERSION")))
         .timeout_global(Some(std::time::Duration::from_secs(15)))
@@ -446,7 +446,14 @@ impl Share {
         self.ids.as_ref()
     }
 
-    fn import(&mut self, tree: &PassiveTree, alloc: &Allocation, text: &str) -> Option<Imported> {
+    /// Import pasted, fetched or opened text; the Share window shows the report or error.
+    /// Called by `Command::Import`, so the UI and the agent API import the same way.
+    pub fn import(
+        &mut self,
+        tree: &PassiveTree,
+        alloc: &Allocation,
+        text: &str,
+    ) -> Result<(Imported, Report), String> {
         let scheme = self.scheme;
         let needs_ids = text.trim_start().starts_with('{');
         let ids = if needs_ids {
@@ -454,25 +461,21 @@ impl Share {
         } else {
             None
         };
-        match import_text(tree, alloc, ids.as_ref(), scheme, text) {
-            Ok((imp, report)) => {
-                self.say(false, report.summary());
-                Some(imp)
-            }
-            Err(e) => {
-                self.say(true, e);
-                None
-            }
+        let r = import_text(tree, alloc, ids.as_ref(), scheme, text);
+        match &r {
+            Ok((_, report)) => self.say(false, report.summary()),
+            Err(e) => self.say(true, e.clone()),
         }
+        r
     }
 
-    /// Draw the window if open; returns a build to install, if one was imported this frame.
+    /// Draw the window if open; returns build text to import (run as `Command::Import`).
     pub fn ui(
         &mut self,
         ctx: &egui::Context,
         tree: &PassiveTree,
         alloc: &Allocation,
-    ) -> Option<Imported> {
+    ) -> Option<String> {
         if !self.open {
             return None;
         }
@@ -481,7 +484,7 @@ impl Share {
             match rx.try_recv() {
                 Ok(Ok(text)) => {
                     self.fetching = None;
-                    result = self.import(tree, alloc, &text);
+                    result = Some(text);
                 }
                 Ok(Err(e)) => {
                     self.fetching = None;
@@ -512,7 +515,7 @@ impl Share {
         ctx: &egui::Context,
         tree: &PassiveTree,
         alloc: &Allocation,
-    ) -> Option<Imported> {
+    ) -> Option<String> {
         let mut result = None;
         ui.label(RichText::new("Export").strong());
         ui.horizontal(|ui| {
@@ -581,7 +584,7 @@ impl Share {
                 if text.starts_with("http") {
                     self.start_fetch(&text);
                 } else {
-                    result = self.import(tree, alloc, &text);
+                    result = Some(text);
                 }
             }
             if busy {
@@ -589,7 +592,7 @@ impl Share {
             }
             #[cfg(not(target_arch = "wasm32"))]
             if ui.button("Open file…").clicked()
-                && let Some(i) = self.open_file(tree, alloc)
+                && let Some(i) = self.open_file()
             {
                 result = Some(i);
             }
@@ -686,13 +689,13 @@ impl Share {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn open_file(&mut self, tree: &PassiveTree, alloc: &Allocation) -> Option<Imported> {
+    fn open_file(&mut self) -> Option<String> {
         let path = rfd::FileDialog::new()
             .set_directory(default_build_dir())
             .add_filter("Builds", &["txt", "ariadne", "build", "xml", "json"])
             .pick_file()?;
         match std::fs::read_to_string(&path) {
-            Ok(text) => self.import(tree, alloc, &text),
+            Ok(text) => Some(text),
             Err(e) => {
                 self.say(true, format!("{}: {e}", path.display()));
                 None
