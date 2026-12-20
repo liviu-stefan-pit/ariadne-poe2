@@ -14,6 +14,7 @@ mod focus;
 mod presets;
 mod rules;
 mod search;
+mod share;
 mod stats;
 mod theme;
 mod view;
@@ -100,6 +101,7 @@ mod native {
             .data
             .clone()
             .unwrap_or_else(|| PathBuf::from(DEFAULT_DATA_DIR));
+        let _ = share::DATA_DIR.set(data_dir.clone());
         let (source, assets): (Box<dyn TreeSource>, Option<PathBuf>) = if let Some(path) = args.tree
         {
             (Box::new(JsonFileSource { path }), None)
@@ -209,6 +211,7 @@ struct PlannerApp {
     continuous: bool,
     bench: Option<bench::Bench>,
     status: String,
+    share: share::Share,
 }
 
 impl PlannerApp {
@@ -267,6 +270,7 @@ impl PlannerApp {
             continuous: false,
             bench: bench::Bench::from_env(),
             status: String::new(),
+            share: Default::default(),
         }
     }
 
@@ -278,6 +282,14 @@ impl PlannerApp {
             self.alloc_version += 1;
             self.view.focus(self.tree.node(start).pos);
         }
+    }
+
+    fn apply_import(&mut self, imp: share::Imported) {
+        self.class = imp.class;
+        self.backdrops = backdrops(&self.tree, imp.class);
+        self.alloc = imp.alloc;
+        self.alloc_version += 1;
+        self.view.fit();
     }
 
     fn set_ascendancy(&mut self, id: Option<String>) {
@@ -401,6 +413,9 @@ impl PlannerApp {
             }
             if ui.button("Fit").clicked() {
                 self.view.fit();
+            }
+            if ui.button("Share…").clicked() {
+                self.share.open = !self.share.open;
             }
             ui.separator();
             let p = self.alloc.points(&self.tree);
@@ -574,6 +589,9 @@ impl eframe::App for PlannerApp {
                 self.stats.toggle(ui);
             });
         });
+        if let Some(imp) = self.share.ui(ctx, &self.tree, &self.alloc) {
+            self.apply_import(imp);
+        }
         self.focus.side_panel(ui, &self.tree, &self.search_index);
         self.stats.update(&self.alloc, self.alloc_version);
         self.stats.side_panel(ui);
