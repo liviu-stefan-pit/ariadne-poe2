@@ -66,6 +66,10 @@ Whichever lands second rebases.
 - **H Patch diff**: compare two tree versions, show added/removed/changed nodes (Sonnet).
 - **I Import/export UI**: paste a PoB code or link, export `.build` for the game (Sonnet, needs B and C).
 - **J Calc engine**: stats to numbers, starting small (Opus).
+- **L Jewels**: socket jewels into jewel sockets, radius jewels, and the hidden sockets that only a special jewel
+  reveals (the "Sinister" sockets, ids `voices_jewel_slot*`, and "Zarokh's Gift"). The loader currently drops those
+  hidden sockets; switch it to keep them with a "revealed by jewel" flag and show them once the unlocking jewel is
+  socketed (Opus).
 - **K Build sources**: open-in-browser links to build sites, import from pasted links only (Haiku).
 
 ## Open questions for later
