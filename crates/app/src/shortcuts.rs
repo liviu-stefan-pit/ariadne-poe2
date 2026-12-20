@@ -40,7 +40,10 @@ pub const SECTIONS: &[(&str, &[(&str, &str)])] = &[
         &[
             ("Reset button", "Clear the tree (one step can be undone)"),
             ("Ctrl+Z", "Undo the last Reset"),
-            ("Settings > Start fresh", "Defaults for build, filters, settings, camera"),
+            (
+                "Settings > Start fresh",
+                "Defaults for build, filters, settings, camera",
+            ),
         ],
     ),
     (

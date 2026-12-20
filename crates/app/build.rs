@@ -7,7 +7,10 @@ fn main() {
         let mut res = winresource::WindowsResource::new();
         res.set_icon(icon);
         res.set("ProductName", "Ariadne");
-        res.set("FileDescription", "Ariadne - Path of Exile 2 passive tree planner");
+        res.set(
+            "FileDescription",
+            "Ariadne - Path of Exile 2 passive tree planner",
+        );
         if let Err(e) = res.compile() {
             println!("cargo:warning=could not embed icon: {e}");
         }

@@ -1307,7 +1307,12 @@ mod tests {
         assert!(!app.settings.suggestions_on_top);
         // The lower panel's arrow button, next to its close button, swaps them too.
         let swapped = (300..600).step_by(4).any(|y| {
-            click(&mut app, &ctx, pos2(1538.0, y as f32), PointerButton::Primary);
+            click(
+                &mut app,
+                &ctx,
+                pos2(1538.0, y as f32),
+                PointerButton::Primary,
+            );
             app.settings.suggestions_on_top
         });
         assert!(swapped);
