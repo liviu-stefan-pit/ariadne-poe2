@@ -15,8 +15,10 @@
 
 mod budget;
 
-use std::collections::{BTreeMap, VecDeque};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fmt;
+use std::sync::Arc;
 
 pub use budget::{MAX_ASCENDANCY_POINTS, MAX_WEAPON_SETS, PointBudget, PointKind, Points, QUEST_POINTS_BY_LEVEL};
 use tree_data::{NodeIdx, PassiveTree, SkillOverride};
@@ -102,12 +104,95 @@ impl fmt::Display for RefundError {
 
 impl std::error::Error for RefundError {}
 
+/// Per-node facts the hot loops need, computed once per tree so pathing does
+/// no string compares.
+#[derive(Debug, Clone, Copy)]
+struct NodeInfo {
+    /// 0 = main tree, otherwise 1 + index of the node's ascendancy.
+    side: u16,
+    flags: u8,
+}
+
+/// Never entered by a path: class starts, ascendancy starts, masteries.
+const WALL: u8 = 1;
+/// Keystones, jewel sockets and ascendancy nodes: never in a weapon set.
+const GLOBAL_ONLY: u8 = 2;
+const HAS_UNLOCK: u8 = 4;
+const NO_SIDE: u16 = u16::MAX;
+
+fn node_info(tree: &PassiveTree) -> Arc<[NodeInfo]> {
+    let mut sides: HashMap<&str, u16> = HashMap::new();
+    tree.nodes
+        .iter()
+        .map(|n| {
+            let side = n.ascendancy.as_deref().map_or(0, |a| {
+                let next = sides.len() as u16 + 1;
+                *sides.entry(a).or_insert(next)
+            });
+            let f = &n.flags;
+            let mut flags = 0;
+            if f.is_class_start() || f.ascendancy_start || f.mastery {
+                flags |= WALL;
+            }
+            if n.ascendancy.is_some() || f.keystone || f.jewel_socket {
+                flags |= GLOBAL_ONLY;
+            }
+            if !n.unlock.is_empty() {
+                flags |= HAS_UNLOCK;
+            }
+            NodeInfo { side, flags }
+        })
+        .collect()
+}
+
+/// Reusable search buffers: no allocation per query once warmed up.
+#[derive(Debug, Clone, Default)]
+struct Scratch {
+    /// `stamp[n] == generation` marks `n` as visited in the current search.
+    stamp: Vec<u32>,
+    generation: u32,
+    prev: Vec<NodeIdx>,
+    queue: VecDeque<NodeIdx>,
+    stack: Vec<NodeIdx>,
+}
+
+impl Scratch {
+    /// Start a new search over `len` nodes with nothing visited.
+    fn begin(&mut self, len: usize) {
+        if self.stamp.len() != len {
+            self.stamp = vec![0; len];
+            self.prev = vec![NONE; len];
+            self.generation = 0;
+        }
+        self.generation = self.generation.wrapping_add(1);
+        if self.generation == 0 {
+            self.stamp.fill(0);
+            self.generation = 1;
+        }
+        self.queue.clear();
+        self.stack.clear();
+    }
+
+    fn visit(&mut self, n: NodeIdx) -> bool {
+        let s = &mut self.stamp[n as usize];
+        let fresh = *s != self.generation;
+        *s = self.generation;
+        fresh
+    }
+
+    fn seen(&self, n: NodeIdx) -> bool {
+        self.stamp[n as usize] == self.generation
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Allocation {
     class: u32,
     start: NodeIdx,
     /// Selected ascendancy id (e.g. "Monk3") and its start node.
     ascendancy: Option<(String, NodeIdx)>,
+    /// `NodeInfo::side` of the selected ascendancy, or `NO_SIDE`.
+    asc_side: u16,
     /// Per node: bit 0 = global, bit k = weapon set k. Global nodes have no
     /// set bits; a node may sit in several weapon sets at once.
     masks: Vec<u8>,
@@ -115,6 +200,8 @@ pub struct Allocation {
     default_attribute: Attribute,
     mode: AllocMode,
     budget: PointBudget,
+    info: Arc<[NodeInfo]>,
+    scratch: RefCell<Scratch>,
 }
 
 impl Allocation {
@@ -137,11 +224,14 @@ impl Allocation {
             class,
             start,
             ascendancy: None,
+            asc_side: NO_SIDE,
             masks,
             attributes: BTreeMap::new(),
             default_attribute: Attribute::default(),
             mode: AllocMode::Global,
             budget,
+            info: node_info(tree),
+            scratch: RefCell::default(),
         }
     }
 
@@ -205,6 +295,7 @@ impl Allocation {
             self.masks[start as usize] = GLOBAL;
             (id, start)
         });
+        self.asc_side = self.ascendancy.as_ref().map_or(NO_SIDE, |(_, s)| self.info[*s as usize].side);
         self.prune(tree);
         true
     }
@@ -366,29 +457,32 @@ impl Allocation {
     // ----- pathing -----
 
     /// Whether paths in the current mode may go through `node`.
+    #[inline]
     pub fn traversable(&self, tree: &PassiveTree, node: NodeIdx) -> bool {
-        let mode = self.mode;
-        let n = tree.node(node);
-        if (n.flags.is_class_start() && node != self.start) || n.flags.mastery || n.flags.ascendancy_start {
+        let info = self.info[node as usize];
+        if info.flags & WALL != 0 {
+            return node == self.start;
+        }
+        if info.side != 0 && info.side != self.asc_side {
             return false;
         }
-        if let Some(a) = &n.ascendancy
-            && self.ascendancy() != Some(a.as_str())
-        {
+        if info.flags & GLOBAL_ONLY != 0 && self.mode != AllocMode::Global && self.masks[node as usize] & GLOBAL == 0 {
             return false;
         }
-        let global_only = n.ascendancy.is_some() || n.flags.keystone || n.flags.jewel_socket;
-        if mode != AllocMode::Global && global_only && self.masks[node as usize] & GLOBAL == 0 {
-            return false;
-        }
-        n.unlock.iter().all(|&u| self.masks[u as usize] & mode.usable_bits() != 0)
+        info.flags & HAS_UNLOCK == 0
+            || tree.node(node).unlock.iter().all(|&u| self.masks[u as usize] & self.mode.usable_bits() != 0)
     }
 
     /// Not yet active, traversable, and next to an active node.
     pub fn is_pathable(&self, tree: &PassiveTree, node: NodeIdx) -> bool {
         !self.is_active(node)
             && self.traversable(tree, node)
-            && tree.neighbors(node).iter().any(|&n| self.is_active(n) && same_side(tree, n, node))
+            && tree.neighbors(node).iter().any(|&n| self.is_active(n) && self.same_side(n, node))
+    }
+
+    #[inline]
+    fn same_side(&self, a: NodeIdx, b: NodeIdx) -> bool {
+        self.info[a as usize].side == self.info[b as usize].side
     }
 
     /// Shortest list of nodes to allocate in the current mode so that
@@ -402,27 +496,36 @@ impl Allocation {
         if !self.traversable(tree, target) {
             return None;
         }
-        let mut prev = vec![NONE; tree.nodes.len()];
-        let mut visited: Vec<bool> = (0..tree.nodes.len() as NodeIdx).map(|n| self.is_active(n)).collect();
-        let mut queue: VecDeque<NodeIdx> = (0..tree.nodes.len() as NodeIdx).filter(|&n| visited[n as usize]).collect();
-        while let Some(cur) = queue.pop_front() {
+        let mut scratch = self.scratch.borrow_mut();
+        let s = &mut *scratch;
+        s.begin(self.masks.len());
+        let usable = self.mode.usable_bits();
+        let side = self.info[target as usize].side;
+        for (n, &m) in self.masks.iter().enumerate() {
+            // Only the target's side (main tree or its ascendancy) can lead there.
+            if m & usable != 0 && self.info[n].side == side {
+                s.visit(n as NodeIdx);
+                s.queue.push_back(n as NodeIdx);
+            }
+        }
+        while let Some(cur) = s.queue.pop_front() {
             for &next in tree.neighbors(cur) {
-                if visited[next as usize] || !same_side(tree, cur, next) || !self.traversable(tree, next) {
+                if s.seen(next) || !self.same_side(cur, next) || !self.traversable(tree, next) {
                     continue;
                 }
-                visited[next as usize] = true;
-                prev[next as usize] = cur;
+                s.visit(next);
+                s.prev[next as usize] = cur;
                 if next == target {
                     let mut path = vec![target];
                     let mut at = cur;
-                    while !self.is_active(at) {
+                    while self.masks[at as usize] & usable == 0 {
                         path.push(at);
-                        at = prev[at as usize];
+                        at = s.prev[at as usize];
                     }
                     path.reverse();
                     return Some(path);
                 }
-                queue.push_back(next);
+                s.queue.push_back(next);
             }
         }
         None
@@ -485,7 +588,7 @@ impl Allocation {
             AllocMode::WeaponSet(_) if m & self.mode.bit() != 0 => masks[node as usize] &= !self.mode.bit(),
             _ => return Err(RefundError::NotAllocated),
         }
-        prune_masks(tree, &mut masks, self.roots());
+        self.prune_masks(tree, &mut masks);
         Ok(masks)
     }
 
@@ -544,7 +647,7 @@ impl Allocation {
     /// Drop everything that is no longer connected or unlocked.
     fn prune(&mut self, tree: &PassiveTree) {
         let mut masks = std::mem::take(&mut self.masks);
-        prune_masks(tree, &mut masks, self.roots());
+        self.prune_masks(tree, &mut masks);
         self.apply(masks);
     }
 
@@ -552,59 +655,57 @@ impl Allocation {
     /// own mode, and every unlock constraint holds.
     pub fn is_connected(&self, tree: &PassiveTree) -> bool {
         let mut masks = self.masks.clone();
-        prune_masks(tree, &mut masks, self.roots());
+        self.prune_masks(tree, &mut masks);
         masks == self.masks
     }
-}
 
-/// Paths and connectivity never cross between the main tree and an
-/// ascendancy (they only meet at the class start / ascendancy start pair,
-/// and the ascendancy start is a root).
-fn same_side(tree: &PassiveTree, a: NodeIdx, b: NodeIdx) -> bool {
-    tree.node(a).ascendancy == tree.node(b).ascendancy
-}
-
-/// Clear every allocation bit that is not reachable from `roots` within its
-/// layer (global, or global + one weapon set) or whose unlock constraint no
-/// longer holds. Repeats until stable, since removing an unlock source can
-/// orphan more nodes.
-fn prune_masks(tree: &PassiveTree, masks: &mut [u8], roots: [NodeIdx; 2]) {
-    let mut reached = vec![false; masks.len()];
-    let mut stack = Vec::new();
-    loop {
-        let mut changed = false;
-        for layer in [GLOBAL, 2, 4, 8] {
-            let usable = GLOBAL | layer;
-            reached.fill(false);
-            stack.clear();
-            for r in roots {
-                if !reached[r as usize] {
-                    reached[r as usize] = true;
-                    stack.push(r);
+    /// Clear every allocation bit that is not reachable from the starts within
+    /// its layer (global, or global + one weapon set) or whose unlock
+    /// constraint no longer holds. Repeats until stable, since removing an
+    /// unlock source can orphan more nodes. Paths never cross between the
+    /// main tree and an ascendancy (the ascendancy start is a root).
+    fn prune_masks(&self, tree: &PassiveTree, masks: &mut [u8]) {
+        let mut scratch = self.scratch.borrow_mut();
+        let s = &mut *scratch;
+        let used = masks.iter().fold(0, |acc, m| acc | m);
+        loop {
+            let mut changed = false;
+            for layer in [GLOBAL, 2, 4, 8] {
+                if used & layer == 0 {
+                    continue;
                 }
-            }
-            while let Some(cur) = stack.pop() {
-                for &next in tree.neighbors(cur) {
-                    let n = next as usize;
-                    if reached[n] || masks[n] & usable == 0 || !same_side(tree, cur, next) {
-                        continue;
+                let usable = GLOBAL | layer;
+                s.begin(masks.len());
+                for r in self.roots() {
+                    if s.visit(r) {
+                        s.stack.push(r);
                     }
-                    if !tree.nodes[n].unlock.iter().all(|&u| masks[u as usize] & usable != 0) {
-                        continue;
+                }
+                while let Some(cur) = s.stack.pop() {
+                    for &next in tree.neighbors(cur) {
+                        let n = next as usize;
+                        if s.seen(next) || masks[n] & usable == 0 || !self.same_side(cur, next) {
+                            continue;
+                        }
+                        if self.info[n].flags & HAS_UNLOCK != 0
+                            && !tree.nodes[n].unlock.iter().all(|&u| masks[u as usize] & usable != 0)
+                        {
+                            continue;
+                        }
+                        s.visit(next);
+                        s.stack.push(next);
                     }
-                    reached[n] = true;
-                    stack.push(next);
+                }
+                for (n, m) in masks.iter_mut().enumerate() {
+                    if *m & layer != 0 && !s.seen(n as NodeIdx) {
+                        *m &= !layer;
+                        changed = true;
+                    }
                 }
             }
-            for (n, m) in masks.iter_mut().enumerate() {
-                if *m & layer != 0 && !reached[n] {
-                    *m &= !layer;
-                    changed = true;
-                }
+            if !changed {
+                break;
             }
-        }
-        if !changed {
-            break;
         }
     }
 }
