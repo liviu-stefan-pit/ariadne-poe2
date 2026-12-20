@@ -96,6 +96,19 @@ Whichever lands second rebases.
   socketed (Opus).
 - **K Build sources**: open-in-browser links to build sites, import from pasted links only (Haiku).
 
+## Publishing
+
+- **Q Web version on Cloudflare Pages** (expands F): the egui app built to WebAssembly with `trunk` (an HTML page,
+  JS glue and a `.wasm` file) deployed as a static site to Cloudflare Pages. Everything runs in the browser; no server.
+  - Keep every file under Pages' 25 MB per-file limit (optimised release wasm, `wasm-opt`, compressed).
+  - Tree data and GGG art: don't re-host GGG's unlicensed files on our domain. Load them at runtime from GGG's
+    GitHub repo if its CORS headers allow it (unverified: test first); otherwise decide with the user.
+  - Saving builds works through browser downloads/uploads and local storage instead of files.
+  - Deploy from GitHub Actions on pushes to `main` (Cloudflare API token as a repo secret, set by the user).
+- **R Windows app in the Microsoft Store**: package as MSIX (the Store signs it, so users get no unknown-publisher
+  warnings). Needs the user's Microsoft Partner Center account; the build/packaging step can be automated in CI.
+  Store listing must carry the GGG non-affiliation notice and no GGG logos.
+
 ## Open questions for later
 
 - Which `weapon_set` numbering the game reads in `.build` files (needs a PC with the game).
