@@ -14,8 +14,6 @@ use crate::search::{Search, SearchIndex};
 pub const FADED: u8 = 1;
 /// Not drawn and not hoverable.
 pub const HIDDEN: u8 = 2;
-/// Search hit: highlight ring.
-pub const RING: u8 = 4;
 
 /// Theme tags: (label, keywords matched in lowercase node text).
 pub const TAGS: &[(&str, &[&str])] = &[
@@ -46,6 +44,17 @@ pub fn tags_of(text: &str) -> u32 {
     mask
 }
 
+/// What the tree view needs per frame, rebuilt only when filters or search change.
+#[derive(Default)]
+pub struct Look {
+    /// Per node: [`FADED`], [`HIDDEN`].
+    pub nodes: Vec<u8>,
+    /// Per edge: [`FADED`] / [`HIDDEN`] if either endpoint has it.
+    pub edges: Vec<u8>,
+    /// Search hits that are not hidden (drawn with a ring).
+    pub rings: Vec<NodeIdx>,
+}
+
 pub struct Focus {
     hidden: Vec<bool>,
     hidden_count: usize,
@@ -57,7 +66,7 @@ pub struct Focus {
     group_of: Vec<usize>,
     groups: Vec<Vec<NodeIdx>>,
     matched: Vec<bool>,
-    pub look: Vec<u8>,
+    pub look: Look,
     dirty: bool,
     search_version: u64,
 }
@@ -75,7 +84,7 @@ impl Focus {
             group_of: tree.nodes.iter().map(|nd| by_id.get(&nd.group).copied().unwrap_or(usize::MAX)).collect(),
             groups: tree.groups.iter().map(|g| g.nodes.clone()).collect(),
             matched: vec![false; n],
-            look: vec![0; n],
+            look: Look { nodes: vec![0; n], edges: vec![0; tree.edges.len()], rings: Vec::new() },
             dirty: true,
             search_version: u64::MAX,
         }
@@ -106,7 +115,7 @@ impl Focus {
     }
 
     /// Recompute `look` if anything changed since the last call.
-    pub fn update(&mut self, search: &Search, index: &SearchIndex) {
+    pub fn update(&mut self, tree: &PassiveTree, search: &Search, index: &SearchIndex) {
         if !self.dirty && self.search_version == search.version {
             return;
         }
@@ -117,7 +126,8 @@ impl Focus {
             self.matched[i as usize] = true;
         }
         let searching = search.is_active();
-        for i in 0..self.look.len() {
+        self.look.rings.clear();
+        for i in 0..self.look.nodes.len() {
             let mut f = 0;
             if self.hidden[i] {
                 f = HIDDEN;
@@ -127,9 +137,12 @@ impl Focus {
                 f = FADED;
             }
             if self.matched[i] && f & HIDDEN == 0 {
-                f |= RING;
+                self.look.rings.push(i as NodeIdx);
             }
-            self.look[i] = f;
+            self.look.nodes[i] = f;
+        }
+        for (e, out) in tree.edges.iter().zip(&mut self.look.edges) {
+            *out = (self.look.nodes[e.a as usize] | self.look.nodes[e.b as usize]) & (FADED | HIDDEN);
         }
     }
 

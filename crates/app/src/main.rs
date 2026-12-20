@@ -9,6 +9,7 @@
 //! generated.
 
 mod art;
+mod bench;
 mod focus;
 mod search;
 mod view;
@@ -176,6 +177,7 @@ struct PlannerApp {
     preview_version: u64,
     frames: VecDeque<Instant>,
     continuous: bool,
+    bench: Option<bench::Bench>,
     status: String,
 }
 
@@ -218,6 +220,7 @@ impl PlannerApp {
             preview_version: u64::MAX,
             frames: VecDeque::new(),
             continuous: false,
+            bench: bench::Bench::from_env(),
             status: String::new(),
         }
     }
@@ -455,7 +458,7 @@ impl eframe::App for PlannerApp {
                 self.focus.ui(ui);
             });
         });
-        self.focus.update(&self.search, &self.search_index);
+        self.focus.update(&self.tree, &self.search, &self.search_index);
 
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
             // The preview reflects the previous frame's hover; it is recomputed
@@ -507,6 +510,23 @@ impl eframe::App for PlannerApp {
         }
         for e in self.art.errors.drain(..) {
             eprintln!("art: {e}");
+        }
+        if self.bench.is_some() {
+            let cpu = frame.info().cpu_usage.unwrap_or(0.0) * 1000.0;
+            let step = self.bench.as_mut().map(|b| b.tick(cpu, self.view.stats.paint_ms));
+            match step {
+                Some(bench::Step::Begin { fit, query }) => {
+                    if fit {
+                        self.view.fit();
+                    } else if let Some(start) = self.tree.class_start(self.class) {
+                        self.view.focus(self.tree.node(start).pos);
+                    }
+                    self.search.query = query.to_owned();
+                }
+                Some(bench::Step::Done) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                _ => {}
+            }
+            ctx.request_repaint();
         }
         if self.continuous {
             ctx.request_repaint();

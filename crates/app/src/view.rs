@@ -15,7 +15,7 @@ use tree_data::geometry::point_on_circle;
 use tree_data::{EdgeShape, NodeIdx, NodeKind, PassiveTree, Pos};
 
 use crate::art::{Art, Sprite, WORLD_PER_PX};
-use crate::focus::{FADED, HIDDEN, RING};
+use crate::focus::{FADED, HIDDEN, Look};
 
 type IndexedPoint = GeomWithData<[f32; 2], NodeIdx>;
 
@@ -79,6 +79,20 @@ struct NodeKeys {
     frames: [String; 3],
     effect_active: Option<String>,
     effect_inactive: Option<String>,
+    /// Resolved on first use (zoom-independent): icon active/inactive, frame states.
+    icon_res: [Option<Res>; 2],
+    frame_res: [Option<Res>; 3],
+}
+
+/// A sprite's UV and size, cached per node.
+type Res = (Rect, egui::Vec2);
+
+/// Cached lookup; `None` results are retried (art may still be loading).
+fn resolve(slot: &mut Option<Res>, art: &Art, atlas: &str, key: Option<&str>) -> Option<Res> {
+    if slot.is_none() {
+        *slot = art.frame_data(atlas, key?);
+    }
+    *slot
 }
 
 impl NodeKeys {
@@ -95,9 +109,14 @@ impl NodeKeys {
             frames: [0, 1, 2].map(|s| frame_key(kind, n.flags.blighted, s)),
             effect_active: n.effect_image.as_ref().map(|i| format!("masteryEffectActive:{i}")),
             effect_inactive: n.effect_image.as_ref().map(|i| format!("masteryEffectInactive:{i}")),
+            icon_res: [None; 2],
+            frame_res: [None; 3],
         }
     }
 }
+
+/// Below this zoom node icons are skipped (frames alone carry the look).
+const ICON_MIN_ZOOM: f32 = 0.04;
 
 const LINE_KEYS: [&str; 3] = ["line:LineConnectorNormal", "line:LineConnectorIntermediate", "line:LineConnectorActive"];
 
@@ -123,6 +142,8 @@ pub struct TreeView {
     /// Mastery nodes with the other members of their group.
     masteries: Vec<(NodeIdx, Vec<NodeIdx>)>,
     keys: Vec<NodeKeys>,
+    /// Reused every frame to avoid allocating.
+    visible_buf: Vec<NodeIdx>,
     /// Camera: world point at the canvas center, and pixels per world unit.
     center: Pos,
     zoom: f32,
@@ -231,6 +252,7 @@ impl TreeView {
             edge_bounds,
             masteries,
             keys: tree.nodes.iter().map(NodeKeys::new).collect(),
+            visible_buf: Vec::new(),
             center: Pos::default(),
             zoom: 0.05,
             needs_fit: true,
@@ -244,8 +266,8 @@ impl TreeView {
     }
 
     /// Hidden by focus mode (allocated nodes are never hidden).
-    fn is_hidden(look: &[u8], alloc: &Allocation, i: NodeIdx) -> bool {
-        look[i as usize] & HIDDEN != 0 && !alloc.is_allocated(i)
+    fn is_hidden(look: &Look, alloc: &Allocation, i: NodeIdx) -> bool {
+        look.nodes[i as usize] & HIDDEN != 0 && !alloc.is_allocated(i)
     }
 
     pub fn focus(&mut self, p: Pos) {
@@ -277,7 +299,7 @@ impl TreeView {
         tree: &PassiveTree,
         alloc: &Allocation,
         marks: &[Mark],
-        look: &[u8],
+        look: &Look,
         art: &Art,
         backdrops: &[Backdrop],
     ) -> (Response, Option<Event>) {
@@ -361,7 +383,7 @@ impl TreeView {
         tree: &PassiveTree,
         alloc: &Allocation,
         marks: &[Mark],
-        look: &[u8],
+        look: &Look,
         art: &Art,
         backdrops: &[Backdrop],
     ) {
@@ -430,14 +452,15 @@ impl TreeView {
         // 4. connectors
         let mut lines = Layer::default();
         let mut edges_drawn = 0;
-        for (e, bb) in tree.edges.iter().zip(&self.edge_bounds) {
-            if e.hidden || !f.visible(*bb) || Self::is_hidden(look, alloc, e.a) || Self::is_hidden(look, alloc, e.b) {
+        let strips = [0, 1, 2].map(|s| art.sprite("line", LINE_KEYS[s], z));
+        for ((e, bb), &le) in tree.edges.iter().zip(&self.edge_bounds).zip(&look.edges) {
+            if e.hidden || !f.visible(*bb) || (le & HIDDEN != 0 && (Self::is_hidden(look, alloc, e.a) || Self::is_hidden(look, alloc, e.b))) {
                 continue;
             }
             edges_drawn += 1;
             let (aa, ab) = (alloc.is_allocated(e.a), alloc.is_allocated(e.b));
             let (ma, mb) = (marks[e.a as usize], marks[e.b as usize]);
-            let faded = (look[e.a as usize] | look[e.b as usize]) & FADED != 0 && !(aa && ab);
+            let faded = le & FADED != 0 && !(aa && ab);
             let (state, tint) = if faded {
                 (0, DIM)
             } else if ma == Mark::Refund || mb == Mark::Refund {
@@ -449,7 +472,7 @@ impl TreeView {
             } else {
                 (0, white)
             };
-            let Some(strip) = art.sprite("line", LINE_KEYS[state], z) else { continue };
+            let Some(strip) = strips[state] else { continue };
             let half_w = strip.size.y / 2.0;
             let (pa, pb) = (tree.node(e.a).pos, tree.node(e.b).pos);
             match e.shape {
@@ -465,8 +488,11 @@ impl TreeView {
         let mut icons = Layer::default();
         let mut frames = Layer::default();
         let mut nodes_drawn = 0;
-        let visible: Vec<NodeIdx> = self.visible_nodes(f).collect();
-        for i in visible {
+        let tex = ["skills", "skills-disabled", "frame"].map(|a| art.texture(a, z));
+        let mut visible = std::mem::take(&mut self.visible_buf);
+        visible.clear();
+        visible.extend(self.visible_nodes(f));
+        for &i in &visible {
             let n = tree.node(i);
             let kind = n.kind();
             if kind == NodeKind::ClassStart || Self::is_hidden(look, alloc, i) {
@@ -482,7 +508,7 @@ impl TreeView {
             } else {
                 0
             };
-            let faded = look[i as usize] & FADED != 0 && !allocated && mark == Mark::None;
+            let faded = look.nodes[i as usize] & FADED != 0 && !allocated && mark == Mark::None;
             let tint = if mark == Mark::Refund {
                 Palette::REFUND
             } else if faded {
@@ -492,25 +518,29 @@ impl TreeView {
             };
             let c = f.to_screen(n.pos);
 
-            let k = &self.keys[i as usize];
-            let icon = if state > 0 {
-                k.icon_active.as_deref().and_then(|key| art.sprite("skills", key, z))
+            let k = &mut self.keys[i as usize];
+            // LOD: icons are a few pixels wide when the whole tree is in view.
+            let icon = if z < ICON_MIN_ZOOM {
+                None
+            } else if state > 0 {
+                resolve(&mut k.icon_res[0], art, "skills", k.icon_active.as_deref()).zip(tex[0])
             } else {
-                k.icon_inactive.as_deref().and_then(|key| art.sprite("skills-disabled", key, z))
+                resolve(&mut k.icon_res[1], art, "skills-disabled", k.icon_inactive.as_deref()).zip(tex[1])
             };
-            if let Some(s) = icon {
-                icons.sprite(s, c, s.size * z, tint);
+            if let Some(((uv, size), tex)) = icon {
+                icons.sprite(Sprite { tex, uv, size }, c, size * z, tint);
             }
-            if let Some(s) = art.sprite("frame", &k.frames[state as usize], z) {
-                frames.sprite(s, c, s.size * z, tint);
-                self.radii[i as usize] = s.size.x * 0.42;
+            let key = Some(k.frames[state as usize].as_str());
+            if let Some(((uv, size), tex)) = resolve(&mut k.frame_res[state as usize], art, "frame", key).zip(tex[2]) {
+                frames.sprite(Sprite { tex, uv, size }, c, size * z, tint);
+                self.radii[i as usize] = size.x * 0.42;
             }
         }
+        self.visible_buf = visible;
         icons.paint(painter);
         frames.paint(painter);
 
-        for (i, _) in look.iter().enumerate().filter(|(_, l)| **l & RING != 0) {
-            let i = i as NodeIdx;
+        for &i in &look.rings {
             let p = tree.node(i).pos;
             if f.visible_around(p, 200.0) {
                 painter.circle_stroke(f.to_screen(p), self.radii[i as usize] * z + 5.0, Stroke::new(3.0, Palette::SEARCH));
@@ -532,20 +562,20 @@ impl TreeView {
         tree: &PassiveTree,
         alloc: &Allocation,
         marks: &[Mark],
-        look: &[u8],
+        look: &Look,
     ) {
         let px = |world: f32, min_px: f32| (world * f.zoom).max(min_px);
         let mut dim = Vec::new();
         let mut lit = Vec::new();
         let mut edges_drawn = 0;
-        for (e, bb) in tree.edges.iter().zip(&self.edge_bounds) {
-            if e.hidden || !f.visible(*bb) || Self::is_hidden(look, alloc, e.a) || Self::is_hidden(look, alloc, e.b) {
+        for ((e, bb), &le) in tree.edges.iter().zip(&self.edge_bounds).zip(&look.edges) {
+            if e.hidden || !f.visible(*bb) || (le & HIDDEN != 0 && (Self::is_hidden(look, alloc, e.a) || Self::is_hidden(look, alloc, e.b))) {
                 continue;
             }
             edges_drawn += 1;
             let (aa, ab) = (alloc.is_allocated(e.a), alloc.is_allocated(e.b));
             let (ma, mb) = (marks[e.a as usize], marks[e.b as usize]);
-            let faded = (look[e.a as usize] | look[e.b as usize]) & FADED != 0 && !(aa && ab);
+            let faded = le & FADED != 0 && !(aa && ab);
             let (color, width, bucket) = if faded {
                 (Color32::from_gray(30), px(6.0, 1.0), &mut dim)
             } else if ma == Mark::Refund || mb == Mark::Refund {
@@ -595,13 +625,13 @@ impl TreeView {
                 Mark::None if alloc.is_pathable(tree, i) => Palette::PATHABLE,
                 Mark::None => Palette::UNALLOCATED,
             };
-            let fill = if look[i as usize] & FADED != 0 && marks[i as usize] == Mark::None && !alloc.is_allocated(i) {
+            let fill = if look.nodes[i as usize] & FADED != 0 && marks[i as usize] == Mark::None && !alloc.is_allocated(i) {
                 fill.gamma_multiply(0.3)
             } else {
                 fill
             };
             shapes.push(Shape::circle_filled(c, r, fill));
-            if look[i as usize] & RING != 0 {
+            if look.rings.binary_search(&i).is_ok() {
                 shapes.push(Shape::circle_stroke(c, r + 4.0, Stroke::new(3.0, Palette::SEARCH)));
             }
             let ring = match kind {
@@ -692,7 +722,7 @@ fn arc_line(
     tint: Color32,
 ) {
     let screen_len = sweep.abs() * radius * f.zoom;
-    let n = ((screen_len / 8.0) as usize).clamp(2, 48);
+    let n = ((screen_len / 8.0) as usize).clamp(1, 48);
     let u = strip.uv.center().x;
     let (inner, outer) = (radius - half_w, radius + half_w);
     let mut prev: Option<(Pos2, Pos2)> = None;
