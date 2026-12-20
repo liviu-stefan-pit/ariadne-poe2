@@ -8,3 +8,8 @@ license.workspace = true
 [dependencies]
 tree-data.workspace = true
 serde.workspace = true
+
+# Only for examples/suggest_report.rs (checks suggestions against real DPS).
+[dev-dependencies]
+calc = { path = "../calc" }
+serde_json.workspace = true
