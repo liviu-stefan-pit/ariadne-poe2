@@ -270,12 +270,12 @@ impl PlannerApp {
         let focus = Focus::new(&tree);
         let stats = StatsPanel::new(&tree);
         let marks = vec![Mark::None; tree.nodes.len()];
-        let backdrops = backdrops(&tree, class, None);
         Self {
             tree,
             art,
-            backdrops,
-            backdrops_for: (class, None),
+            // Built on the first frame by `sync_backdrops`.
+            backdrops: Vec::new(),
+            backdrops_for: (u32::MAX, None),
             source,
             load_ms,
             classes,
@@ -334,6 +334,11 @@ impl PlannerApp {
         }
         self.backdrops = backdrops(&self.tree, self.class, asc);
         self.backdrops_for = (self.class, asc.map(str::to_owned));
+        if let Some(c) = self.tree.classes.get(self.class as usize) {
+            // Only this class's art is drawn, so only it is kept at full size.
+            self.art
+                .want_full(&format!("background-{}", c.name.to_lowercase()));
+        }
     }
 
     /// Recompute the hover preview only when the hovered node or allocation changed.

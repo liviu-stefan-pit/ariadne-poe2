@@ -6,6 +6,11 @@
 //! chain of box-filtered levels and the painter picks one by zoom; this keeps
 //! zoomed-out sprites from shimmering. Decoding runs on worker threads and
 //! textures appear as they finish, so the tree is usable immediately.
+//!
+//! The class atlases (`background-<class>`, 3000 px and up) are halved on load
+//! to keep memory down; only the selected class's atlas is decoded again at
+//! its full size on request ([`Art::want_full`]), since it is the only one
+//! drawn (portrait or ascendancy art in the centre circle).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -15,8 +20,14 @@ use egui::{ColorImage, Context, Rect, TextureHandle, TextureId, TextureOptions, 
 
 /// Tree units per atlas pixel.
 pub const WORLD_PER_PX: f32 = 2.0;
-/// Atlases larger than this (in either side) are halved on load.
+/// Atlases larger than this (in either side) are halved on load, except the
+/// ones in [`FULL_SIZE`] and full-size requests.
 const MAX_SIDE: usize = 2304;
+/// egui-wgpu always requests this texture limit on native.
+const GPU_MAX_SIDE: usize = 8192;
+/// Always kept at full size: holds the central circle frame drawn around the
+/// class art.
+const FULL_SIZE: &[&str] = &["group-background"];
 const MIP_LEVELS: usize = 4;
 
 #[derive(Clone, Copy, Debug)]
@@ -40,11 +51,21 @@ struct Decoded {
     levels: Vec<ColorImage>,
     frames: HashMap<String, (Rect, Vec2)>,
     repeat: bool,
+    /// Full-size copy requested by [`Art::want_full`].
+    full: bool,
 }
+
+type Spawn = (Sender<Result<Decoded, String>>, Context, PathBuf);
 
 pub struct Art {
     atlases: HashMap<String, Atlas>,
+    /// Full-size copy of one atlas, used instead of the halved one.
+    full: Option<(String, Atlas)>,
+    /// Name of the atlas last asked for at full size.
+    want: Option<String>,
     rx: Option<Receiver<Result<Decoded, String>>>,
+    /// Where and how to start more decodes (native only).
+    spawn: Option<Spawn>,
     pending: usize,
     pub errors: Vec<String>,
 }
@@ -53,7 +74,10 @@ impl Art {
     pub fn empty() -> Self {
         Self {
             atlases: HashMap::new(),
+            full: None,
+            want: None,
             rx: None,
+            spawn: None,
             pending: 0,
             errors: Vec::new(),
         }
@@ -79,20 +103,37 @@ impl Art {
             .collect();
         names.sort();
         let pending = names.len();
+        let spawn = (tx, ctx.clone(), dir.to_owned());
         for name in names {
-            let (tx, ctx, dir): (Sender<_>, Context, PathBuf) =
-                (tx.clone(), ctx.clone(), dir.to_owned());
-            std::thread::spawn(move || {
-                let result = decode_atlas(&dir, &name).map_err(|e| format!("{name}: {e}"));
-                let _ = tx.send(result);
-                ctx.request_repaint();
-            });
+            let full = FULL_SIZE.contains(&name.as_str());
+            decode_in_background(&spawn, name, full);
         }
         Self {
             atlases: HashMap::new(),
+            full: None,
+            want: None,
             rx: Some(rx),
+            spawn: Some(spawn),
             pending,
             errors: Vec::new(),
+        }
+    }
+
+    /// Decode atlas `name` again at full size in the background and use it in
+    /// place of the halved copy once ready; the previous full-size atlas is
+    /// dropped. Cheap to call every frame with the same name.
+    pub fn want_full(&mut self, name: &str) {
+        if self.want.as_deref() == Some(name) {
+            return;
+        }
+        self.want = Some(name.to_owned());
+        if self.full.as_ref().is_some_and(|(n, _)| n != name) {
+            self.full = None;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(spawn) = &self.spawn {
+            self.pending += 1;
+            decode_in_background(spawn, name.to_owned(), true);
         }
     }
 
@@ -108,6 +149,11 @@ impl Art {
         while let Ok(result) = rx.try_recv() {
             self.pending = self.pending.saturating_sub(1);
             match result {
+                // A full-size decode that was overtaken by a newer request.
+                Ok(d)
+                    if d.full
+                        && self.want.as_deref() != Some(d.name.as_str())
+                        && !FULL_SIZE.contains(&d.name.as_str()) => {}
                 Ok(d) => {
                     let opts = TextureOptions {
                         wrap_mode: if d.repeat {
@@ -123,19 +169,18 @@ impl Art {
                         .enumerate()
                         .map(|(i, img)| ctx.load_texture(format!("{}#{i}", d.name), img, opts))
                         .collect();
-                    self.atlases.insert(
-                        d.name,
-                        Atlas {
-                            levels,
-                            frames: d.frames,
-                        },
-                    );
+                    let atlas = Atlas {
+                        levels,
+                        frames: d.frames,
+                    };
+                    if d.full && !FULL_SIZE.contains(&d.name.as_str()) {
+                        self.full = Some((d.name, atlas));
+                    } else {
+                        self.atlases.insert(d.name, atlas);
+                    }
                 }
                 Err(e) => self.errors.push(e),
             }
-        }
-        if self.pending == 0 {
-            self.rx = None;
         }
     }
 
@@ -150,7 +195,10 @@ impl Art {
     /// Look up `key` in `atlas`, choosing the mip level for `zoom` (screen
     /// pixels per tree unit).
     pub fn sprite(&self, atlas: &str, key: &str, zoom: f32) -> Option<Sprite> {
-        let a = self.atlases.get(atlas)?;
+        let a = match &self.full {
+            Some((n, a)) if n == atlas => a,
+            _ => self.atlases.get(atlas)?,
+        };
         let &(uv, px) = a.frames.get(key)?;
         Some(Sprite {
             tex: level_for(&a.levels, zoom).id(),
@@ -196,7 +244,19 @@ const WANTED: &[&str] = &[
 ];
 
 #[cfg(not(target_arch = "wasm32"))]
-fn decode_atlas(dir: &Path, name: &str) -> Result<Decoded, String> {
+fn decode_in_background((tx, ctx, dir): &Spawn, name: String, full: bool) {
+    let (tx, ctx, dir) = (tx.clone(), ctx.clone(), dir.clone());
+    std::thread::spawn(move || {
+        let result = decode_atlas(&dir, &name, full).map_err(|e| format!("{name}: {e}"));
+        let _ = tx.send(result);
+        ctx.request_repaint();
+    });
+}
+
+/// Decode one atlas and build its mip chain. `full` keeps it at full size
+/// (up to the GPU limit) instead of halving it to [`MAX_SIDE`].
+#[cfg(not(target_arch = "wasm32"))]
+fn decode_atlas(dir: &Path, name: &str, full: bool) -> Result<Decoded, String> {
     use serde_json::Value;
 
     let json: Value = serde_json::from_slice(
@@ -233,7 +293,8 @@ fn decode_atlas(dir: &Path, name: &str) -> Result<Decoded, String> {
         .collect();
 
     let mut img = (rgba, w, h);
-    while img.1.max(img.2) > MAX_SIDE {
+    let max_side = if full { GPU_MAX_SIDE } else { MAX_SIDE };
+    while img.1.max(img.2) > max_side {
         img = halve(&img.0, img.1, img.2);
     }
     let mut levels = Vec::with_capacity(MIP_LEVELS);
@@ -251,6 +312,7 @@ fn decode_atlas(dir: &Path, name: &str) -> Result<Decoded, String> {
         levels,
         frames,
         repeat: name == "background",
+        full,
     })
 }
 
