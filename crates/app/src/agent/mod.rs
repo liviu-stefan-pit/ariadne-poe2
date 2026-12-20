@@ -1,10 +1,13 @@
 //! Agent control API: an MCP (Model Context Protocol) server inside the app, desktop only.
 //!
 //! Two ways in:
-//! - `poe2-planner --mcp`: the GUI starts as usual and MCP is served over stdio, so an agent
-//!   (Claude Code) can launch the app itself.
-//! - "Allow agent control" in Settings: Streamable HTTP on 127.0.0.1 only, with a bearer token.
-//!   Off by default.
+//! - `poe2-planner --mcp`: MCP over stdio, started by the agent (Claude Code). It drives the
+//!   Ariadne window that is already open, through the local link (see `link`); only when no
+//!   window is open does it open its own.
+//! - Streamable HTTP on 127.0.0.1 with a bearer token, for tools that cannot start a program.
+//!   Off by default (Settings).
+//!
+//! "Allow agent control" in Settings (on by default) is the local link of this window.
 //!
 //! The server runs on its own thread. Each request becomes a [`Job`] sent over a channel to the
 //! UI thread, which drains it once per frame ([`Host::next_job`]) and runs it with
@@ -13,6 +16,7 @@
 //! connected the only cost is one empty-channel check per frame.
 
 mod api;
+mod link;
 mod server;
 
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -32,8 +36,9 @@ const UI_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Short guide for agents: the MCP `instructions` and the `ariadne://help` resource.
 pub const HELP: &str = "\
-Ariadne is a Path of Exile 2 passive skill tree planner. This server drives the running app: \
-every action shows in its window at once.
+Ariadne is a Path of Exile 2 passive skill tree planner. This server drives the Ariadne window \
+the user already has open: every action shows there at once, and get_build reads the build they \
+see. Only when no Ariadne window is open does the first tool call open one.
 
 Tree basics: each class starts at its own node in the big shared tree. Allocating a node also \
 allocates the shortest path to it from what is already allocated; each passive costs one point \
@@ -74,11 +79,20 @@ pub struct Bridge {
     tx: Sender<Job>,
     ctx: Arc<OnceLock<egui::Context>>,
     gate: Arc<Gate>,
+    /// `--mcp`: until this process opens its own window, requests go to an Ariadne window
+    /// that is already open, if there is one.
+    forward: bool,
 }
 
 impl Bridge {
     /// Run a request on the UI thread and wait for its answer.
     pub async fn call(&self, req: Request) -> Result<Value, String> {
+        if self.forward
+            && self.gate.is_waiting()
+            && let Some(answer) = link::forward(&req).await
+        {
+            return answer;
+        }
         self.gate.set(Gate::OPEN);
         let (reply, rx) = tokio::sync::oneshot::channel();
         self.tx
@@ -112,6 +126,10 @@ impl Gate {
     const OPEN: u8 = 1;
     const CLOSED: u8 = 2;
 
+    fn is_waiting(&self) -> bool {
+        *self.state.lock().unwrap_or_else(|e| e.into_inner()) == Self::WAITING
+    }
+
     /// Leave `WAITING` (later calls change nothing).
     fn set(&self, to: u8) {
         let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -122,10 +140,12 @@ impl Gate {
     }
 }
 
-/// Runs the HTTP endpoint until dropped.
+/// Runs the HTTP endpoint or the local link until dropped.
 struct HttpServer {
     cancel: CancellationToken,
 }
+
+type LinkServer = HttpServer;
 
 impl Drop for HttpServer {
     fn drop(&mut self) {
@@ -139,7 +159,12 @@ pub struct Host {
     bridge: Bridge,
     stdio: bool,
     http: Option<HttpServer>,
-    /// The Settings checkbox.
+    /// The local link of this window, while it runs.
+    link: Option<LinkServer>,
+    /// The "Allow agent control" checkbox: on by default, saved with the session.
+    link_on: bool,
+    link_error: String,
+    /// The HTTP checkbox.
     allow: bool,
     port: u16,
     token: Option<String>,
@@ -157,9 +182,13 @@ impl Default for Host {
                 tx,
                 ctx: Arc::default(),
                 gate: Arc::default(),
+                forward: false,
             },
             stdio: false,
             http: None,
+            link: None,
+            link_on: true,
+            link_error: String::new(),
             allow: false,
             port: DEFAULT_PORT,
             token: None,
@@ -187,6 +216,7 @@ impl Host {
     /// Serve MCP over this process's stdin/stdout (`--mcp`).
     pub fn start_stdio(&mut self) {
         self.stdio = true;
+        self.bridge.forward = true;
         let bridge = self.bridge();
         let gate = Arc::clone(&self.bridge.gate);
         std::thread::Builder::new()
@@ -210,6 +240,46 @@ impl Host {
             s = gate.cv.wait(s).unwrap_or_else(|e| e.into_inner());
         }
         *s == Gate::OPEN
+    }
+
+    /// Whether agents may reach this window through the local link (saved with the session).
+    pub fn link_on(&self) -> bool {
+        self.link_on
+    }
+
+    /// Apply the saved choice and start or stop the local link to match. Called once the
+    /// window exists; until then nothing listens.
+    pub fn set_link_on(&mut self, on: bool) {
+        self.link_on = on;
+        self.link_error.clear();
+        if !on {
+            self.link = None;
+            return;
+        }
+        if self.link.is_some() {
+            return;
+        }
+        let Some(name) = link::name() else {
+            return;
+        };
+        let cancel = CancellationToken::new();
+        let (ready_tx, ready_rx) = channel();
+        // Requests from the link always run in this window, never forwarded again.
+        let (mut bridge, stop) = (self.bridge(), cancel.clone());
+        bridge.forward = false;
+        let spawned = std::thread::Builder::new()
+            .name("agent-link".into())
+            .spawn(move || link::serve(bridge, name, stop, ready_tx));
+        let started = match spawned {
+            Ok(_) => ready_rx
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap_or_else(|_| Err("The agent link did not start.".into())),
+            Err(e) => Err(e.to_string()),
+        };
+        match started {
+            Ok(()) => self.link = Some(LinkServer { cancel }),
+            Err(e) => self.link_error = e,
+        }
     }
 
     fn start_http(&mut self) -> Result<(), String> {
@@ -269,13 +339,44 @@ impl Host {
     /// The agent section of the Settings window.
     pub fn settings_ui(&mut self, ui: &mut egui::Ui) {
         let small = |t: &str| egui::RichText::new(t).small();
-        ui.strong("AI agent access (optional)");
+        ui.strong("AI agent access");
         ui.label(small(
             "Lets an AI assistant such as Claude Code read and change the build in this window. \
-             You can ignore this if you don't use one.",
+             Only programs you run on this computer can connect.",
+        ));
+        let mut on = self.link_on;
+        let resp = ui
+            .checkbox(&mut on, "Allow agent control")
+            .on_hover_text("On by default. Untick to keep agents out of this window.");
+        if resp.changed() {
+            self.set_link_on(on);
+        }
+        if self.link.is_some() {
+            ui.label(small(
+                "Claude Code reaches this window through its \"ariadne\" connection, which the \
+                 installer adds. Nothing else to set up.",
+            ));
+        } else if self.link_on && self.link_error.is_empty() {
+            ui.label(small("The agent link is switched off for this run."));
+        }
+        if !self.link_error.is_empty() {
+            ui.colored_label(egui::Color32::LIGHT_RED, &self.link_error);
+        }
+        if self.stdio {
+            ui.label(small("An agent started this window (--mcp)."));
+        }
+        egui::CollapsingHeader::new("Other tools (HTTP)").show(ui, |ui| self.http_ui(ui));
+    }
+
+    /// The HTTP endpoint: only for tools that cannot start `Ariadne.exe --mcp` themselves.
+    fn http_ui(&mut self, ui: &mut egui::Ui) {
+        let small = |t: &str| egui::RichText::new(t).small();
+        ui.label(small(
+            "Claude Code does not need this. It is for tools that connect to an address \
+             instead of starting a program.",
         ));
         let resp = ui
-            .checkbox(&mut self.allow, "Allow agent control")
+            .checkbox(&mut self.allow, "Also listen on HTTP")
             .on_hover_text("This computer only. Switches off again when Ariadne closes.");
         if resp.changed() {
             self.error.clear();
@@ -289,45 +390,33 @@ impl Host {
                 self.http = None;
             }
         }
-        if self.stdio {
-            ui.label(small("An agent is connected over stdio (--mcp)."));
-        }
         if self.http.is_some() {
             let token = self.token.clone().unwrap_or_default();
+            ui.label(small(&format!("Address: {}", http_url(self.port))));
             ui.label(small(
-                "To connect Claude Code: copy the command, paste it into a terminal and press \
-                 Enter. You only need to do this once.",
+                "The token is a password a tool must send. Make a new one to lock out \
+                 everything connected so far.",
             ));
+            ui.horizontal(|ui| {
+                let shown = format!("{}…", &token[..8.min(token.len())]);
+                ui.label(egui::RichText::new(shown).monospace());
+                if ui.button("Copy token").clicked() {
+                    ui.ctx().copy_text(token.clone());
+                    self.notice = "Token copied.";
+                }
+                if ui.button("New token").clicked() {
+                    match self.regenerate_token() {
+                        Ok(()) => {
+                            self.notice = "New token made; the old one no longer works.";
+                        }
+                        Err(e) => self.error = e,
+                    }
+                }
+            });
             if ui.button("Copy Claude Code command").clicked() {
                 ui.ctx().copy_text(register_command(self.port, &token));
                 self.notice = "Command copied. Now paste it into a terminal.";
             }
-            egui::CollapsingHeader::new("Connection token").show(ui, |ui| {
-                ui.label(small(
-                    "The token is a password an agent must send to control Ariadne. The command \
-                     above already includes it. Copy it only to connect another tool; make a new \
-                     one to lock out everything connected so far.",
-                ));
-                ui.horizontal(|ui| {
-                    let shown = format!("{}…", &token[..8.min(token.len())]);
-                    ui.label(egui::RichText::new(shown).monospace());
-                    if ui.button("Copy token").clicked() {
-                        ui.ctx().copy_text(token.clone());
-                        self.notice = "Token copied.";
-                    }
-                    if ui.button("New token").clicked() {
-                        match self.regenerate_token() {
-                            Ok(()) => {
-                                self.notice = "New token made; the old one no longer works. To \
-                                    reconnect Claude Code, run \"claude mcp remove --scope user \
-                                    ariadne-live\", then copy and run the command again.";
-                            }
-                            Err(e) => self.error = e,
-                        }
-                    }
-                });
-                ui.label(small(&format!("Address: {}", http_url(self.port))));
-            });
             if !self.notice.is_empty() {
                 ui.colored_label(egui::Color32::LIGHT_GREEN, self.notice);
             }
@@ -343,7 +432,7 @@ fn http_url(port: u16) -> String {
 }
 
 /// Registers the HTTP endpoint with Claude Code for every folder. Not named "ariadne": the
-/// installer uses that name for the copy Claude starts itself (`--mcp`).
+/// installer uses that name for `--mcp`, which Claude Code needs nothing else for.
 fn register_command(port: u16, token: &str) -> String {
     format!(
         "claude mcp add --scope user --transport http ariadne-live {} --header \"Authorization: Bearer {token}\"",

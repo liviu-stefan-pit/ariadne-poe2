@@ -17,7 +17,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const saved = (f = file) => JSON.parse(readFileSync(f, "utf8"));
 
 async function start() {
-  const env = { ...process.env, ARIADNE_SESSION_FILE: file };
+  // Its own link name: never drive an Ariadne window the user has open.
+  const env = { ...process.env, ARIADNE_SESSION_FILE: file, ARIADNE_AGENT_LINK: `crash-${process.pid}` };
   const app = spawn(exe, ["--mcp"], { stdio: ["pipe", "pipe", "ignore"], env });
   const waiting = new Map();
   let id = 1;

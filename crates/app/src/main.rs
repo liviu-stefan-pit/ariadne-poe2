@@ -104,7 +104,8 @@ mod native {
                     println!(
                         "usage: poe2-planner [--data <export dir>] [--tree <file.json>] \
                          [--synthetic [--rings <n>] [--seed <n>]] [--dump <out.json>] [--mcp]\n\
-                         --mcp: also serve the agent API (MCP) over stdin/stdout\n\
+                         --mcp: serve the agent API (MCP) over stdin/stdout; drives the open \
+                         Ariadne window, or opens one on the first tool call\n\
                          default data dir: {DEFAULT_DATA_DIR}"
                     );
                     std::process::exit(0);
@@ -202,6 +203,10 @@ mod native {
                     app.agent = host;
                 }
                 app.agent.set_ctx(&cc.egui_ctx);
+                // Agents reach this window through the local link unless Settings says no.
+                if app.bench.is_none() {
+                    app.agent.set_link_on(!app.settings.agent_off);
+                }
                 // A request that arrived before the context existed found nothing to wake.
                 cc.egui_ctx.request_repaint();
                 Ok(Box::new(app))
@@ -930,6 +935,10 @@ impl eframe::App for PlannerApp {
             .window(ctx, self.autosave.other_label(), |ui| {
                 self.agent.settings_ui(ui)
             });
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.settings.agent_off = !self.agent.link_on();
+        }
         #[cfg(target_arch = "wasm32")]
         let action = self.settings.window(ctx, None, |_| {});
         match action {

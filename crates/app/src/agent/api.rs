@@ -3,7 +3,7 @@
 
 use planner_core::{Attribute, costs_point};
 use rmcp::schemars;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tree_data::{NodeIdx, PassiveTree};
 
@@ -15,45 +15,45 @@ use crate::{PlannerApp, kind_name};
 
 /// How to name a node: its GGG node id ("12345") or its name ("Heavy Buffer"). Names are matched
 /// case-insensitively, exact first, then as a substring. An ambiguous name returns candidates.
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct NodeArg {
     /// GGG node id (e.g. "4739") or node name (e.g. "Heavy Buffer").
     pub node: String,
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct NodesArg {
     /// Nodes by GGG id or name, applied in order.
     pub nodes: Vec<String>,
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct ClassArg {
     /// Class name (e.g. "Witch") or class index from list_classes.
     pub class: String,
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct AscendancyArg {
     /// Ascendancy name or id of the current class (see list_classes); "none" or empty clears it.
     pub ascendancy: String,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, schemars::JsonSchema)]
 pub enum AttributeName {
     Strength,
     Dexterity,
     Intelligence,
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct AttributeArg {
     /// An allocated "+5 to any Attribute" node, by GGG id or name.
     pub node: String,
     pub attribute: AttributeName,
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct HideArg {
     /// Nodes by GGG id or name.
     pub nodes: Vec<String>,
@@ -69,12 +69,12 @@ fn yes() -> bool {
     true
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct OnArg {
     pub on: bool,
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct SearchArg {
     /// Words matched against node names and stat text, all must match (e.g. "cold crit").
     pub query: String,
@@ -83,13 +83,13 @@ pub struct SearchArg {
     pub limit: Option<usize>,
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct SetSearchArg {
     /// Highlight query for the tree view; empty clears the search.
     pub query: String,
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct TagsArg {
     /// Tag names to filter by (empty clears): Minion, Fire, Cold, Lightning, Chaos, Physical,
     /// Crit, Attack, Spell, Life, Mana, Energy Shield, Evasion, Armour.
@@ -99,28 +99,28 @@ pub struct TagsArg {
     pub hide: bool,
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct ImportArg {
     /// A Path of Building / Ariadne share code, PoB XML, a game .build JSON, a tree URL, or a
     /// pobb.in / pob.codes / poe.ninja / Maxroll / poe2db link.
     pub code: String,
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct ExportArg {
     /// Build title stored in the code. Default "Ariadne build".
     #[serde(default)]
     pub title: Option<String>,
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct CountArg {
     /// How many suggestions (default 8, max 30).
     #[serde(default)]
     pub count: Option<usize>,
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct StatsArg {
     /// Only lines containing this text (case-insensitive). Optional.
     #[serde(default)]
@@ -130,7 +130,7 @@ pub struct StatsArg {
 // ---------------------------------------------------------------- requests
 
 /// One agent request, sent from the MCP thread to the UI thread.
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
     GetBuild,
     GetStats(StatsArg),

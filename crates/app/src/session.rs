@@ -106,6 +106,9 @@ pub struct Session {
     pub stats_open: bool,
     #[serde(default)]
     pub suggestions_on_top: bool,
+    /// "Allow agent control" unticked in Settings.
+    #[serde(default)]
+    pub agent_off: bool,
     #[serde(default)]
     pub filters_open: bool,
     /// Build name in the Share window.
@@ -266,6 +269,7 @@ impl Session {
             node_suggestions: app.settings.node_suggestions,
             stats_open: app.stats.open,
             suggestions_on_top: app.settings.suggestions_on_top,
+            agent_off: app.settings.agent_off,
             filters_open: app.focus.panel_open,
             share_name: Some(app.share.name.clone()),
             zero_based_weapon_sets: app.share.scheme == WeaponSetScheme::GggZeroBased,
@@ -349,6 +353,7 @@ impl PlannerApp {
             .map(|(class, a, _)| (class, a));
         self.stats.open = s.stats_open;
         self.settings.suggestions_on_top = s.suggestions_on_top;
+        self.settings.agent_off = s.agent_off;
         self.focus.panel_open = s.filters_open;
         if let Some(name) = &s.share_name {
             self.share.name.clone_from(name);
@@ -388,6 +393,7 @@ impl PlannerApp {
 struct Watched {
     suggestions: bool,
     suggestions_on_top: bool,
+    agent_off: bool,
     stats: bool,
     filters: bool,
     focus_rev: u64,
@@ -466,6 +472,7 @@ impl PlannerApp {
         Watched {
             suggestions: self.settings.node_suggestions,
             suggestions_on_top: self.settings.suggestions_on_top,
+            agent_off: self.settings.agent_off,
             stats: self.stats.open,
             filters: self.focus.panel_open,
             focus_rev: self.focus.rev,

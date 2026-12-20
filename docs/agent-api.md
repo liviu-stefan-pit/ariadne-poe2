@@ -9,35 +9,46 @@ Desktop only. The web build has no server.
 
 ## Connect Claude Code
 
-### Mode 1: Claude starts Ariadne (stdio)
-
-Register once (use the full path to your `poe2-planner.exe`):
+The installer does this for you (task "Let Claude Code control Ariadne"). By hand, once:
 
 ```powershell
-claude mcp add ariadne -- C:\path\to\poe2-planner.exe --mcp
+claude mcp add --scope user ariadne -- "C:\path\to\Ariadne.exe" --mcp
 ```
 
-Claude Code starts `poe2-planner.exe --mcp` for every session in that project, but Ariadne stays
-windowless (about 18 MB, no art loaded) until the agent first calls a tool; only then does the
-window open. If the session ends without using a tool, the process just exits. The API runs over the
-process's stdin/stdout; closing the window ends the connection.
+That is all. Claude Code starts `Ariadne.exe --mcp` for every session; it stays windowless (about
+18 MB, no art loaded) and does this on each tool call:
 
-### Mode 2: Ariadne is already running (HTTP)
+- **An Ariadne window is open:** the call runs in that window, on the build you see. No second
+  copy opens. This works for sessions that started before you opened Ariadne too.
+- **No window is open:** the first tool call opens one, and the session keeps using it.
 
-1. In Ariadne open **Settings** and tick **Allow agent control** (off by default; it is deliberately not
-   saved between runs, so tick it each time).
+If the session ends without using a tool, the process just exits.
+
+### How the open window is reached (the local link)
+
+An open Ariadne window listens on a named pipe (`\\.\pipe\ariadne-agent-<user>`; a Unix socket
+on Linux and macOS) that only programs running as you on this computer can open. Nothing listens
+on the network and no token or file is needed. With several windows open, the one opened first
+answers.
+
+**Settings > Allow agent control** switches the link of a window on or off. It is on by default and
+the choice is saved.
+
+For tests: the environment variable `ARIADNE_AGENT_LINK` gives the link another name (the smoke
+tests use their own, so they never touch your window); `off` disables it.
+
+### Other tools: HTTP
+
+For a tool that connects to an address and cannot start a program. Claude Code does not need it.
+
+1. In Ariadne open **Settings > Other tools (HTTP)** and tick **Also listen on HTTP** (off by
+   default and not saved between runs).
 2. Ariadne listens on `http://127.0.0.1:47117/mcp`, this computer only. Requests need the token
-   shown in Settings.
-3. Press **Copy Claude Code command** and run it once in a terminal. It looks like:
+   shown there (`Authorization: Bearer <token>`), stored in `%APPDATA%\Ariadne\agent-token.txt`.
+   **New token** replaces it.
 
-```powershell
-claude mcp add --scope user --transport http ariadne-live http://127.0.0.1:47117/mcp --header "Authorization: Bearer <token>"
-```
-
-The token is stored in `%APPDATA%\Ariadne\agent-token.txt`, so the registration keeps working
-across restarts. **New token** in Settings (under "Connection token") replaces it: run
-`claude mcp remove --scope user ariadne-live`, then copy and run the command again.
-The name is `ariadne-live` because the installer registers Mode 1 as `ariadne`.
+Do not also register this endpoint in Claude Code: two Ariadne connections in one session only
+make it unclear which one to use.
 
 ## Naming nodes
 
@@ -105,7 +116,8 @@ cargo build -p app --release
 node tools/mcp-smoke.mjs
 ```
 
-It starts `poe2-planner.exe --mcp` (the window opens on the first tool call, so you can watch), lists the tools, then runs `set_class`
+It starts `poe2-planner.exe --mcp` under its own link name, so it opens its own window (on the first tool call) and
+leaves any Ariadne window you have open alone. It lists the tools, then runs `set_class`
 Huntress, `set_ascendancy` Amazon, `allocate` "Honed Instincts", `focus_node` and `get_build`, and exits 0 only if
 every call succeeded. Set `PAUSE_MS=9000` to slow it down for a screenshot; edit `STEPS` in the script to try other
 tools. Expected on screen: Huntress with the Amazon art in the centre, `Points: 5/123`, the path to Honed Instincts

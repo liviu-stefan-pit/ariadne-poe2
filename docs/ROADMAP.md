@@ -108,8 +108,8 @@ Whichever lands second rebases.
   - Must cost nothing when off; when on, API calls run between frames and never stall rendering (Opus for the
     command layer and design, Sonnet for the tool wrappers).
   - **Status: first version built** (branch `claude/agent-api-6f191d`). Command layer in `crates/app/src/command.rs`
-    (UI routed through it); MCP server in `crates/app/src/agent/` with 23 tools, `--mcp` stdio mode and an opt-in
-    HTTP mode in Settings. How to connect: [agent-api.md](agent-api.md). Not yet commands: filter rules and presets,
+    (UI routed through it); MCP server in `crates/app/src/agent/` with 23 tools, `--mcp` stdio mode (drives the open window
+    through a local link, on by default) and an opt-in HTTP mode in Settings. How to connect: [agent-api.md](agent-api.md). Not yet commands: filter rules and presets,
     levelling order, compare, weapon-set mode, the calc engine (J) and a "what is visible on screen" read.
 
 ## Publishing

@@ -1,6 +1,6 @@
-//! Settings window (gear button). Everything here is opt-in and off by default.
+//! Settings window (gear button).
 //!
-//! `node_suggestions` is saved with the session (see `session.rs`).
+//! `node_suggestions` and `agent_off` are saved with the session (see `session.rs`).
 
 #[derive(Default)]
 pub struct Settings {
@@ -9,6 +9,8 @@ pub struct Settings {
     pub node_suggestions: bool,
     /// Suggestions above Stats when both are open.
     pub suggestions_on_top: bool,
+    /// "Allow agent control" unticked (desktop; on by default, so the off state is saved).
+    pub agent_off: bool,
     confirm_fresh: bool,
 }
 

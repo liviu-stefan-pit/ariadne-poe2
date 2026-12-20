@@ -254,3 +254,50 @@ async fn post_status(addr: std::net::SocketAddr, token: Option<&str>) -> String 
     let text = String::from_utf8_lossy(&buf[..n]).into_owned();
     text.lines().next().unwrap_or_default().to_owned()
 }
+
+/// `--mcp` reaches a window that is already open: the request runs in that window's app, a
+/// second window cannot take the link, and with no window nothing answers (the caller then
+/// opens its own).
+#[test]
+fn the_link_forwards_requests_to_the_open_window() {
+    let name = link::address(&format!("test-{}", std::process::id()));
+    let mut app = app();
+    let class = app.class;
+    let n = {
+        let name = name.clone();
+        with_ui(&mut app, move |bridge| {
+            let stop = tokio_util::sync::CancellationToken::new();
+            let (tx, rx) = std::sync::mpsc::channel();
+            let serving = {
+                let (name, stop) = (name.clone(), stop.clone());
+                std::thread::spawn(move || link::serve(bridge.clone(), name, stop, tx))
+            };
+            rx.recv().unwrap().expect("the first window gets the link");
+
+            let (tx2, rx2) = std::sync::mpsc::channel();
+            let second = Bridge {
+                tx: channel().0,
+                ctx: Arc::default(),
+                gate: Arc::default(),
+                forward: false,
+            };
+            link::serve(second, name.clone(), stop.clone(), tx2);
+            assert!(rx2.recv().unwrap().is_err(), "a second window is refused");
+
+            let build = rt()
+                .block_on(link::forward_to(&name, &Request::GetBuild))
+                .expect("a window is listening")
+                .expect("get_build works");
+            stop.cancel();
+            serving.join().unwrap();
+            assert!(
+                rt().block_on(link::forward_to(&name, &Request::GetBuild))
+                    .is_none(),
+                "nothing listens after the window stops"
+            );
+            build["allocated_count"].as_u64().unwrap()
+        })
+    };
+    assert_eq!(app.class, class);
+    assert!(n >= 1, "the class start is allocated");
+}

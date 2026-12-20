@@ -13,7 +13,7 @@ Download `Ariadne-Setup-<version>.exe` from the **Releases** page and run it. It
 - **Desktop shortcut** (on by default); a Start Menu entry is always added.
 - **Let Claude Code control Ariadne (MCP server)** (on by default): if `claude` is on your PATH it runs
   `claude mcp add --scope user ariadne -- "<install dir>\Ariadne.exe" --mcp`; otherwise it shows that command to run later.
-  See `docs/agent-api.md`.
+  Claude Code then drives the Ariadne window you have open (or opens one if none is). See `docs/agent-api.md`.
 - **Launch Ariadne** on the last page.
 
 Your work is saved automatically: the build, levelling order, Compare target, hidden nodes, filters, open panels,
@@ -22,7 +22,7 @@ while you keep changing things, and when you close the app) and come back the ne
 crash or a reinstall. Window and panel sizes are kept next to it. Use Settings > Start fresh to clear everything.
 
 If the file is ever damaged, the backup from the last good start is used. If two Ariadne windows save different builds,
-both are kept: Settings offers to switch to the other one. "Allow agent control" and the search text are never saved.
+both are kept: Settings offers to switch to the other one. The search text is never saved.
 
 Uninstall from Windows Settings > Apps. It removes the program, shortcuts and the Claude Code registration, and asks
 whether to also delete the downloaded tree data in `%LOCALAPPDATA%\Ariadne`.

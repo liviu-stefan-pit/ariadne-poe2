@@ -23,7 +23,13 @@ const STEPS = [
 const PAUSE_MS = Number(process.env.PAUSE_MS ?? 1500); // time to see each change on screen
 
 // Keep the test out of your real autosaved session (%APPDATA%\Ariadne\session.json).
-const env = { ...process.env, ARIADNE_SESSION_FILE: join(tmpdir(), `ariadne-smoke-${process.pid}.json`) };
+// ARIADNE_AGENT_LINK gives the test its own link name, so it opens its own window and never
+// drives (or resets) an Ariadne window you have open. Set it to your user name to test that.
+const env = {
+  ...process.env,
+  ARIADNE_SESSION_FILE: process.env.ARIADNE_SESSION_FILE ?? join(tmpdir(), `ariadne-smoke-${process.pid}.json`),
+  ARIADNE_AGENT_LINK: process.env.ARIADNE_AGENT_LINK ?? `smoke-${process.pid}`,
+};
 const app = spawn(exe, ["--mcp"], { stdio: ["pipe", "pipe", "inherit"], env });
 const lines = createInterface({ input: app.stdout });
 const waiting = new Map();
