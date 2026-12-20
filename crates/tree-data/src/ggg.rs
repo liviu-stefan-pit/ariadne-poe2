@@ -155,7 +155,13 @@ pub fn parse(bytes: &[u8]) -> Result<RawTree, LoadError> {
     let dropped: std::collections::HashSet<NodeId> = data
         .nodes
         .iter()
-        .filter(|(_, n)| n.ascendancy_id.as_deref().is_some_and(|a| !released.contains(a)))
+        .filter(|(_, n)| {
+            n.ascendancy_id.as_deref().is_some_and(|a| !released.contains(a))
+                // "Sinister Jewel Sockets" (ids `voices_jewel_slot*`): unconnected
+                // blighted sockets that only a special jewel reveals. The game
+                // doesn't draw them on the normal tree.
+                || (n.is_blighted && n.is_jewel_socket && n.out.is_empty() && n.in_.is_empty())
+        })
         .filter_map(|(k, _)| k.parse().ok())
         .collect();
 
