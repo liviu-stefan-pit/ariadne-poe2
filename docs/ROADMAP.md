@@ -50,7 +50,7 @@ Being much faster than the planner websites is the main reason Ariadne exists. E
 | A | Tree pack compiler: reads each tag 0.4.0..1.0.0, validates positions/edges, writes versioned packs | new crate `crates/tree-compiler` | Sonnet | P0 |
 | B | Interop: PoB code decode/encode, GGG `.build` read/write, tree URL v6/v7 | new crate `crates/build-codec` | Sonnet | P0 (node id map) |
 | C | Allocation rules: class/ascendancy pick, ascendancy points, 3 weapon sets, attribute choices, point budgets from data | `crates/planner-core` | Opus | P0 |
-| D | Find and focus: stat/name search with highlight, hide or fade nodes outside your focus, tag nodes by theme | `crates/app/src/search.rs`, `focus.rs` | Sonnet | P0 |
+| D | Find and focus: stat/name search with highlight, hide or fade nodes outside your focus, tag nodes by theme, rule-based hide filters (`flask AND NOT charges`), filter presets saved/loaded as files | `crates/app/src/search.rs`, `focus.rs` | Sonnet | P0 |
 | E | Stats panel: sum of allocated node stats, before/after preview on hover | `crates/app/src/stats.rs` (+ RePoE overlay later) | Sonnet | P0 |
 | F | Web build: wasm target, trunk setup, check loading GGG files from GitHub (CORS) | `web/`, build config | Sonnet | P0 |
 | G | Project hygiene: CI (build, clippy, tests), GGG non-affiliation notice, README | `.github/`, docs | Haiku | none |
