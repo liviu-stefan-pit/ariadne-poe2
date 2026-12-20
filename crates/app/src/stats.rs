@@ -249,56 +249,50 @@ impl StatsPanel {
         ui.toggle_value(&mut self.open, "Stats");
     }
 
-    pub fn side_panel(&mut self, ui: &mut egui::Ui) {
-        if !self.open {
-            return;
+    /// The panel's contents; the caller provides the panel (see `PlannerApp::side_column`).
+    pub fn contents(&mut self, ui: &mut egui::Ui) {
+        if crate::panel_header(ui, "Stats") {
+            self.open = false;
         }
-        egui::Panel::right("stats")
-            .default_size(340.0)
-            .show(ui, |ui| {
-                ui.heading("Stats");
-                let set = match self.active {
-                    AllocMode::Global => "global tree".to_owned(),
-                    AllocMode::WeaponSet(k) => format!("global + weapon set {k}"),
-                };
-                ui.label(RichText::new(format!("Showing: {set}")).weak().small());
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.query)
-                        .hint_text("Search stats…")
-                        .desired_width(f32::INFINITY),
-                );
-                let q = self.query.to_ascii_lowercase();
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    for (group, title) in GROUPS {
-                        let mut rows: Vec<(String, u32)> = (0..self.index.keys.len() as u32)
-                            .filter(|&id| {
-                                self.index.groups[id as usize] == group
-                                    && self.totals[id as usize] != 0.0
-                                    && (q.is_empty()
-                                        || self.index.keys[id as usize]
-                                            .to_ascii_lowercase()
-                                            .contains(&q))
-                            })
-                            .map(|id| (self.index.display(id, self.totals[id as usize]), id))
-                            .collect();
-                        if rows.is_empty() {
-                            continue;
-                        }
-                        rows.sort();
-                        egui::CollapsingHeader::new(
-                            RichText::new(format!("{title} ({})", rows.len())).strong(),
-                        )
-                        .default_open(true)
-                        .show(ui, |ui| {
-                            for (text, _) in rows {
-                                ui.label(
-                                    RichText::new(text).color(Color32::from_rgb(140, 160, 230)),
-                                );
-                            }
-                        });
+        let set = match self.active {
+            AllocMode::Global => "global tree".to_owned(),
+            AllocMode::WeaponSet(k) => format!("global + weapon set {k}"),
+        };
+        ui.label(RichText::new(format!("Showing: {set}")).weak().small());
+        ui.add(
+            egui::TextEdit::singleline(&mut self.query)
+                .hint_text("Search stats…")
+                .desired_width(f32::INFINITY),
+        );
+        let q = self.query.to_ascii_lowercase();
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            for (group, title) in GROUPS {
+                let mut rows: Vec<(String, u32)> = (0..self.index.keys.len() as u32)
+                    .filter(|&id| {
+                        self.index.groups[id as usize] == group
+                            && self.totals[id as usize] != 0.0
+                            && (q.is_empty()
+                                || self.index.keys[id as usize]
+                                    .to_ascii_lowercase()
+                                    .contains(&q))
+                    })
+                    .map(|id| (self.index.display(id, self.totals[id as usize]), id))
+                    .collect();
+                if rows.is_empty() {
+                    continue;
+                }
+                rows.sort();
+                egui::CollapsingHeader::new(
+                    RichText::new(format!("{title} ({})", rows.len())).strong(),
+                )
+                .default_open(true)
+                .show(ui, |ui| {
+                    for (text, _) in rows {
+                        ui.label(RichText::new(text).color(Color32::from_rgb(140, 160, 230)));
                     }
                 });
-            });
+            }
+        });
     }
 }
 

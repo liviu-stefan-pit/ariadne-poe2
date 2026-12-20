@@ -31,11 +31,13 @@ process's stdin/stdout; closing the window ends the connection.
 3. Press **Copy Claude Code command** and run it once in a terminal. It looks like:
 
 ```powershell
-claude mcp add --transport http ariadne http://127.0.0.1:47117/mcp --header "Authorization: Bearer <token>"
+claude mcp add --scope user --transport http ariadne-live http://127.0.0.1:47117/mcp --header "Authorization: Bearer <token>"
 ```
 
 The token is stored in `%APPDATA%\Ariadne\agent-token.txt`, so the registration keeps working
-across restarts. **New token** in Settings replaces it (register again afterwards).
+across restarts. **New token** in Settings (under "Connection token") replaces it: run
+`claude mcp remove --scope user ariadne-live`, then copy and run the command again.
+The name is `ariadne-live` because the installer registers Mode 1 as `ariadne`.
 
 ## Naming nodes
 

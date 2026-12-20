@@ -144,6 +144,8 @@ pub struct Host {
     port: u16,
     token: Option<String>,
     error: String,
+    /// Feedback for the last button pressed in Settings.
+    notice: &'static str,
 }
 
 impl Default for Host {
@@ -162,6 +164,7 @@ impl Default for Host {
             port: DEFAULT_PORT,
             token: None,
             error: String::new(),
+            notice: "",
         }
     }
 }
@@ -265,15 +268,18 @@ impl Host {
 
     /// The agent section of the Settings window.
     pub fn settings_ui(&mut self, ui: &mut egui::Ui) {
-        ui.separator();
+        let small = |t: &str| egui::RichText::new(t).small();
+        ui.strong("AI agent access (optional)");
+        ui.label(small(
+            "Lets an AI assistant such as Claude Code read and change the build in this window. \
+             You can ignore this if you don't use one.",
+        ));
         let resp = ui
             .checkbox(&mut self.allow, "Allow agent control")
-            .on_hover_text(
-                "Lets an AI agent (e.g. Claude Code) drive Ariadne over MCP on this computer only \
-                 (127.0.0.1, with a token). Off by default.",
-            );
+            .on_hover_text("This computer only. Switches off again when Ariadne closes.");
         if resp.changed() {
             self.error.clear();
+            self.notice = "";
             if self.allow {
                 if let Err(e) = self.start_http() {
                     self.error = e;
@@ -284,42 +290,65 @@ impl Host {
             }
         }
         if self.stdio {
-            ui.label(egui::RichText::new("An agent is connected over stdio (--mcp).").small());
+            ui.label(small("An agent is connected over stdio (--mcp)."));
         }
         if self.http.is_some() {
-            let url = format!("http://127.0.0.1:{}/mcp", self.port);
             let token = self.token.clone().unwrap_or_default();
-            ui.label(egui::RichText::new(format!("Listening on {url}")).small());
-            ui.horizontal(|ui| {
-                ui.label("Token");
-                let shown = format!("{}…", &token[..8.min(token.len())]);
-                ui.label(egui::RichText::new(shown).monospace());
-                if ui.button("Copy token").clicked() {
-                    ui.ctx().copy_text(token.clone());
-                }
-                if ui
-                    .button("New token")
-                    .on_hover_text("Invalidates the old token; register the agent again.")
-                    .clicked()
-                    && let Err(e) = self.regenerate_token()
-                {
-                    self.error = e;
-                }
-            });
-            if ui
-                .button("Copy Claude Code command")
-                .on_hover_text("claude mcp add … (paste into a terminal once)")
-                .clicked()
-            {
-                ui.ctx().copy_text(format!(
-                    "claude mcp add --transport http ariadne {url} --header \"Authorization: Bearer {token}\""
+            ui.label(small(
+                "To connect Claude Code: copy the command, paste it into a terminal and press \
+                 Enter. You only need to do this once.",
+            ));
+            if ui.button("Copy Claude Code command").clicked() {
+                ui.ctx().copy_text(register_command(self.port, &token));
+                self.notice = "Command copied. Now paste it into a terminal.";
+            }
+            egui::CollapsingHeader::new("Connection token").show(ui, |ui| {
+                ui.label(small(
+                    "The token is a password an agent must send to control Ariadne. The command \
+                     above already includes it. Copy it only to connect another tool; make a new \
+                     one to lock out everything connected so far.",
                 ));
+                ui.horizontal(|ui| {
+                    let shown = format!("{}…", &token[..8.min(token.len())]);
+                    ui.label(egui::RichText::new(shown).monospace());
+                    if ui.button("Copy token").clicked() {
+                        ui.ctx().copy_text(token.clone());
+                        self.notice = "Token copied.";
+                    }
+                    if ui.button("New token").clicked() {
+                        match self.regenerate_token() {
+                            Ok(()) => {
+                                self.notice = "New token made; the old one no longer works. To \
+                                    reconnect Claude Code, run \"claude mcp remove --scope user \
+                                    ariadne-live\", then copy and run the command again.";
+                            }
+                            Err(e) => self.error = e,
+                        }
+                    }
+                });
+                ui.label(small(&format!("Address: {}", http_url(self.port))));
+            });
+            if !self.notice.is_empty() {
+                ui.colored_label(egui::Color32::LIGHT_GREEN, self.notice);
             }
         }
         if !self.error.is_empty() {
             ui.colored_label(egui::Color32::LIGHT_RED, &self.error);
         }
     }
+}
+
+fn http_url(port: u16) -> String {
+    format!("http://127.0.0.1:{port}/mcp")
+}
+
+/// Registers the HTTP endpoint with Claude Code for every folder. Not named "ariadne": the
+/// installer uses that name for the copy Claude starts itself (`--mcp`).
+fn register_command(port: u16, token: &str) -> String {
+    format!(
+        "claude mcp add --scope user --transport http ariadne-live {} --header \"Authorization: Bearer {token}\"",
+        http_url(port)
+    )
 }
 
 fn token_path() -> Option<std::path::PathBuf> {

@@ -654,6 +654,49 @@ impl PlannerApp {
         }
     }
 
+    /// Stats and Suggestions share one column on the right: stacked, with a divider that can
+    /// be dragged, when both are open.
+    fn side_column(&mut self, ui: &mut egui::Ui, cmds: &mut Vec<Command>) {
+        const MIN_HEIGHT: f32 = 120.0;
+        let (stats, suggest) = (self.stats.open, self.settings.node_suggestions);
+        if !stats && !suggest {
+            return;
+        }
+        egui::Panel::right("side_column")
+            .default_size(340.0)
+            .show(ui, |ui| {
+                let mut action = None;
+                if stats && suggest {
+                    let h = ui.available_height();
+                    egui::Panel::bottom("side_suggestions")
+                        .frame(egui::Frame::NONE.inner_margin(egui::Margin {
+                            top: 8,
+                            ..Default::default()
+                        }))
+                        .resizable(true)
+                        .default_size(h * 0.5)
+                        .size_range(MIN_HEIGHT..=(h - MIN_HEIGHT).max(MIN_HEIGHT))
+                        .show(ui, |ui| action = self.suggest.contents(ui, &self.tree));
+                } else if suggest {
+                    action = self.suggest.contents(ui, &self.tree);
+                }
+                if stats {
+                    self.stats.contents(ui);
+                }
+                match action {
+                    Some(suggest::Action::Jump(n)) => cmds.push(Command::FocusNode(n)),
+                    Some(suggest::Action::Allocate(n)) => cmds.push(Command::Allocate(n)),
+                    Some(suggest::Action::Close) => self.settings.node_suggestions = false,
+                    None => {}
+                }
+            });
+    }
+
+    /// Node to show a tooltip for: none while the node menu is open, as it would cover the menu.
+    fn tooltip_node(&self) -> Option<NodeIdx> {
+        self.view.hovered.filter(|_| self.menu_node.is_none())
+    }
+
     fn tooltip(&self, ctx: &egui::Context, n: NodeIdx) {
         let Some(pointer) = ctx.pointer_hover_pos() else {
             return;
@@ -799,18 +842,19 @@ impl eframe::App for PlannerApp {
         self.drain_agent(ctx);
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
         egui::Panel::top("search").show(ui, |ui| {
-            ui.horizontal(|ui| {
+            // Wraps to a second row in a narrow window, so buttons never overlap.
+            ui.horizontal_wrapped(|ui| {
                 self.search.ui(ui, &mut cmds);
                 ui.separator();
                 self.focus.ui(ui, &mut cmds);
                 self.stats.toggle(ui);
+                ui.toggle_value(&mut self.settings.node_suggestions, "Suggestions")
+                    .on_hover_text("Nodes that fit your build's themes");
                 ui.separator();
                 self.compare.toggle(ui);
                 self.levelling.toggle(ui);
                 self.settings.button(ui);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    self.shortcuts.button(ui);
-                });
+                self.shortcuts.button(ui);
             });
         });
         self.act_all(ctx, &mut cmds);
@@ -840,7 +884,6 @@ impl eframe::App for PlannerApp {
         self.act_all(ctx, &mut cmds);
         self.focus.side_panel(ui, &self.tree, &self.search_index);
         self.stats.update(&self.alloc, self.alloc_version);
-        self.stats.side_panel(ui);
         if let Some(n) = self
             .compare
             .ui(ctx, &self.tree, &self.alloc, self.alloc_version)
@@ -852,11 +895,7 @@ impl eframe::App for PlannerApp {
         self.levelling.side_panel(ui, &self.tree, &self.alloc);
         self.suggest
             .update(&self.tree, &self.alloc, self.alloc_version);
-        match self.suggest.side_panel(ui, &self.tree) {
-            Some(suggest::Action::Jump(n)) => cmds.push(Command::FocusNode(n)),
-            Some(suggest::Action::Allocate(n)) => cmds.push(Command::Allocate(n)),
-            None => {}
-        }
+        self.side_column(ui, &mut cmds);
         self.act_all(ctx, &mut cmds);
         self.autosave_tick(ctx);
         self.focus
@@ -880,8 +919,11 @@ impl eframe::App for PlannerApp {
                     }
                 }
             }
-            if let Some(n) = self.menu_node {
-                response.context_menu(|ui| self.node_menu(ui, n));
+            // Forget the node once its menu closes, or tooltips stay off for good.
+            if let Some(n) = self.menu_node
+                && response.context_menu(|ui| self.node_menu(ui, n)).is_none()
+            {
+                self.menu_node = None;
             }
             let changed = self.view.hovered != self.preview_for || self.preview_version != self.alloc_version;
             self.update_preview();
@@ -910,8 +952,7 @@ impl eframe::App for PlannerApp {
             }
         });
 
-        // No node tooltip while the node menu is open: it would cover the menu.
-        if let Some(n) = self.view.hovered.filter(|_| self.menu_node.is_none()) {
+        if let Some(n) = self.tooltip_node() {
             self.tooltip(ctx, n);
         }
         for e in self.art.errors.drain(..) {
@@ -943,6 +984,18 @@ impl eframe::App for PlannerApp {
     }
 }
 
+/// Title row of a side panel; true when its close button was clicked.
+fn panel_header(ui: &mut egui::Ui, title: &str) -> bool {
+    ui.horizontal(|ui| {
+        ui.heading(title);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.small_button("x").on_hover_text("Close").clicked()
+        })
+        .inner
+    })
+    .inner
+}
+
 /// Display name of a node kind (tooltip and agent API).
 fn kind_name(kind: NodeKind) -> &'static str {
     match kind {
@@ -956,5 +1009,93 @@ fn kind_name(kind: NodeKind) -> &'static str {
         NodeKind::AscendancyStart => "Ascendancy Start",
         NodeKind::AscendancyNormal => "Ascendancy Passive",
         NodeKind::AscendancyNotable => "Ascendancy Notable",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::{Event as Ev, PointerButton, Pos2, pos2};
+
+    use super::*;
+
+    fn frame(app: &mut PlannerApp, ctx: &egui::Context, events: Vec<Ev>) {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(1600.0, 900.0))),
+            events,
+            ..Default::default()
+        };
+        let mut f = eframe::Frame::_new_kittest();
+        let mut out = ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut f));
+        out.textures_delta.clear();
+    }
+
+    fn click(app: &mut PlannerApp, ctx: &egui::Context, pos: Pos2, button: PointerButton) {
+        for pressed in [true, false] {
+            let modifiers = egui::Modifiers::NONE;
+            frame(app, ctx, vec![Ev::PointerButton { pos, button, pressed, modifiers }]);
+        }
+        frame(app, ctx, vec![]);
+    }
+
+    /// Regression: after one right-click on a node, no tooltip ever showed again.
+    #[test]
+    fn tooltip_comes_back_after_the_node_menu_closes() {
+        let tree = PassiveTree::build(tree_data::synthetic::generate(&Default::default()));
+        let mut app = PlannerApp::new(tree, Art::empty(), String::new(), 0.0);
+        let ctx = egui::Context::default();
+        frame(&mut app, &ctx, vec![]);
+
+        // Zoom in on a node, then find where it is on screen.
+        let n = app.tree.neighbors(app.alloc.start())[0];
+        let p = app.tree.node(n).pos;
+        app.view.set_camera(p.x, p.y, 0.5);
+        let mut at = None;
+        for y in (300..600).step_by(5) {
+            frame(&mut app, &ctx, vec![Ev::PointerMoved(pos2(800.0, y as f32))]);
+            if app.view.hovered == Some(n) {
+                at = Some(pos2(800.0, y as f32));
+                break;
+            }
+        }
+        let at = at.expect("the node is under the pointer somewhere");
+        assert_eq!(app.tooltip_node(), Some(n));
+
+        click(&mut app, &ctx, at, PointerButton::Secondary);
+        assert_eq!(app.tooltip_node(), None, "the menu is open");
+
+        // Closing it with a click on empty space, then hovering again.
+        click(&mut app, &ctx, pos2(5.0, 890.0), PointerButton::Primary);
+        frame(&mut app, &ctx, vec![Ev::PointerMoved(at)]);
+        frame(&mut app, &ctx, vec![]);
+        assert_eq!(app.view.hovered, Some(n));
+        assert_eq!(app.tooltip_node(), Some(n));
+    }
+
+    /// Stats and Suggestions stack in one column, and each close button closes only its panel.
+    #[test]
+    fn stacked_panels_close_one_at_a_time() {
+        let tree = PassiveTree::build(tree_data::synthetic::generate(&Default::default()));
+        let mut app = PlannerApp::new(tree, Art::empty(), String::new(), 0.0);
+        let ctx = egui::Context::default();
+        app.stats.open = true;
+        app.settings.node_suggestions = true;
+        for _ in 0..3 {
+            frame(&mut app, &ctx, vec![]);
+        }
+        // Click down the column's right edge, where the close buttons are.
+        let mut closed = Vec::new();
+        for y in (70..890).step_by(8) {
+            let before = (app.stats.open, app.settings.node_suggestions);
+            click(&mut app, &ctx, pos2(1580.0, y as f32), PointerButton::Primary);
+            let now = (app.stats.open, app.settings.node_suggestions);
+            if now != before {
+                closed.push(now);
+                // Reopen, so the layout stays the same for the rest of the scan.
+                (app.stats.open, app.settings.node_suggestions) = (true, true);
+                frame(&mut app, &ctx, vec![]);
+            }
+        }
+        closed.dedup();
+        assert_eq!(closed, [(false, true), (true, false)]);
     }
 }

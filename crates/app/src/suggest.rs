@@ -1,4 +1,4 @@
-//! Node suggestions UI: enabled only from settings (off by default), a small list panel and
+//! Node suggestions UI: toggled from the toolbar (off by default), a small list panel and
 //! dashed green rings on the suggested nodes.
 //!
 //! Suggestions are recomputed only when the allocation version changes (and
@@ -20,6 +20,8 @@ pub enum Action {
     Jump(NodeIdx),
     /// Allocate the node's path.
     Allocate(NodeIdx),
+    /// Close the panel.
+    Close,
 }
 
 #[derive(Default)]
@@ -35,7 +37,7 @@ pub struct Suggest {
 }
 
 impl Suggest {
-    /// Driven by the settings checkbox; disabling drops all results.
+    /// Driven by the toolbar button; disabling drops all results.
     pub fn set_enabled(&mut self, on: bool) {
         self.open = on;
     }
@@ -68,16 +70,17 @@ impl Suggest {
         suggest(tree, alloc, scorer, count)
     }
 
-    pub fn side_panel(&mut self, ui: &mut egui::Ui, tree: &PassiveTree) -> Option<Action> {
+    /// The panel's contents; the caller provides the panel (see `PlannerApp::side_column`).
+    pub fn contents(&mut self, ui: &mut egui::Ui, tree: &PassiveTree) -> Option<Action> {
         self.hovered = None;
-        if !self.open {
-            return None;
-        }
         let mut action = None;
-        egui::Panel::right("suggestions")
-            .default_size(280.0)
+        if crate::panel_header(ui, "Suggestions") {
+            action = Some(Action::Close);
+        }
+        egui::ScrollArea::vertical()
+            .id_salt("suggestions")
+            .auto_shrink(false)
             .show(ui, |ui| {
-                ui.heading("Suggestions");
                 ui.label(
                     RichText::new(
                         "Fits your build's themes per point spent. It says a node fits, not that it is strongest. Keystones are never suggested.",

@@ -5,7 +5,7 @@
 #[derive(Default)]
 pub struct Settings {
     open: bool,
-    /// Optional node suggestions (package O). Off by default.
+    /// Optional node suggestions (package O), toggled from the toolbar. Off by default.
     pub node_suggestions: bool,
     confirm_fresh: bool,
 }
@@ -26,8 +26,7 @@ impl Settings {
             .collapsible(false)
             .resizable(false)
             .show(ctx, |ui| {
-                ui.checkbox(&mut self.node_suggestions, "Enable node suggestions")
-                    .on_hover_text("Lists nodes that fit your build's themes. Off by default.");
+                ui.set_max_width(400.0);
                 extra(ui);
                 ui.separator();
                 if self.confirm_fresh {
