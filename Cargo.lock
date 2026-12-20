@@ -173,6 +173,7 @@ dependencies = [
  "image-webp",
  "planner-core",
  "rstar",
+ "serde",
  "serde_json",
  "tree-data",
  "wasm-bindgen-futures",

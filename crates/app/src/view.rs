@@ -519,15 +519,22 @@ impl TreeView {
             {
                 continue;
             }
+            // Allocated nodes a filter would hide stay, dimmed and outlined.
+            let held = allocated && look.nodes[i as usize] & HIDDEN != 0;
             let faded = look.nodes[i as usize] & FADED != 0 && !allocated && mark == Mark::None;
             let tint = if mark == Mark::Refund {
                 Palette::REFUND
             } else if faded {
                 DIM
+            } else if held {
+                Color32::from_gray(150)
             } else {
                 white
             };
             let c = f.to_screen(n.pos);
+            if held {
+                painter.circle_stroke(c, self.radii[i as usize] * z + 3.0, Stroke::new(1.5, Color32::from_rgb(120, 150, 220)));
+            }
 
             let k = &mut self.keys[i as usize];
             // LOD: icons are a few pixels wide when the whole tree is in view.

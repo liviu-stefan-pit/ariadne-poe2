@@ -11,6 +11,8 @@
 mod art;
 mod bench;
 mod focus;
+mod presets;
+mod rules;
 mod search;
 mod view;
 
@@ -458,6 +460,7 @@ impl eframe::App for PlannerApp {
                 self.focus.ui(ui);
             });
         });
+        self.focus.side_panel(ui, &self.tree, &self.search_index);
         self.focus.update(&self.tree, &self.search, &self.search_index);
 
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {

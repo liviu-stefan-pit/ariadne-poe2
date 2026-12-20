@@ -29,6 +29,11 @@ impl SearchIndex {
         Self { hay, tags }
     }
 
+    /// Lowercased `name\nstat\nstat…` of a node.
+    pub fn hay(&self, i: NodeIdx) -> &str {
+        &self.hay[i as usize]
+    }
+
     pub fn tags(&self, i: NodeIdx) -> u32 {
         self.tags[i as usize]
     }
