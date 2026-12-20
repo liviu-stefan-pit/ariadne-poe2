@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::geometry::{EdgeShape, Pos, node_position, orbit_radius};
-use crate::raw::{ClassDef, Connection, Constants, GroupId, NodeFlags, NodeId, RawTree};
+use crate::raw::{ClassDef, Connection, Constants, GroupId, NodeFlags, NodeId, PointGrants, RawTree, SkillOverride};
 
 /// Dense index into [`PassiveTree::nodes`]. All hot-path code uses these.
 pub type NodeIdx = u32;
@@ -22,6 +22,9 @@ pub struct Node {
     pub ascendancy: Option<String>,
     pub effect_image: Option<String>,
     pub pos: Pos,
+    pub grants: PointGrants,
+    /// Nodes that must all be allocated before this one can be.
+    pub unlock: Vec<NodeIdx>,
 }
 
 impl Node {
@@ -97,9 +100,12 @@ pub struct PassiveTree {
     pub adjacency: Vec<Vec<NodeIdx>>,
     /// One entry per undirected connection.
     pub edges: Vec<Edge>,
+    pub skill_overrides: Vec<SkillOverride>,
     /// Problems found while building (dangling connections, missing groups...).
     pub warnings: Vec<String>,
     id_to_idx: HashMap<NodeId, NodeIdx>,
+    /// Per class: node -> index into `skill_overrides`.
+    class_overrides: Vec<HashMap<NodeIdx, usize>>,
 }
 
 impl PassiveTree {
@@ -121,6 +127,7 @@ impl PassiveTree {
         let mut nodes = Vec::with_capacity(raw.nodes.len());
         let mut id_to_idx = HashMap::with_capacity(raw.nodes.len());
         let mut raw_conns = Vec::with_capacity(raw.nodes.len());
+        let mut raw_unlock = Vec::with_capacity(raw.nodes.len());
         for rn in raw.nodes {
             let Some(gi) = rn.group.and_then(|g| group_idx.get(&g).copied()) else {
                 warnings.push(format!("node {} has no (known) group; skipped", rn.id));
@@ -138,6 +145,7 @@ impl PassiveTree {
                 None => node_position(&raw.constants, groups[gi].pos, rn.orbit, rn.orbit_index),
             };
             raw_conns.push(rn.connections);
+            raw_unlock.push(rn.unlock);
             nodes.push(Node {
                 id: rn.id,
                 name: rn.name,
@@ -150,6 +158,8 @@ impl PassiveTree {
                 ascendancy: rn.ascendancy,
                 effect_image: rn.effect_image,
                 pos,
+                grants: rn.grants,
+                unlock: Vec::new(),
             });
         }
 
@@ -179,6 +189,21 @@ impl PassiveTree {
         for adj in &mut adjacency {
             adj.sort_unstable();
         }
+        for (node, ids) in nodes.iter_mut().zip(raw_unlock) {
+            node.unlock = ids.iter().filter_map(|id| id_to_idx.get(id).copied()).collect();
+        }
+        let override_idx: HashMap<NodeId, usize> =
+            raw.skill_overrides.iter().enumerate().map(|(i, o)| (o.id, i)).collect();
+        let class_overrides = raw
+            .classes
+            .iter()
+            .map(|c| {
+                c.override_pairs
+                    .iter()
+                    .filter_map(|[base, ov]| Some((*id_to_idx.get(base)?, *override_idx.get(ov)?)))
+                    .collect()
+            })
+            .collect();
 
         Self {
             version: raw.version,
@@ -188,6 +213,8 @@ impl PassiveTree {
             groups,
             adjacency,
             edges,
+            skill_overrides: raw.skill_overrides,
+            class_overrides,
             warnings,
             id_to_idx,
         }
@@ -223,6 +250,17 @@ impl PassiveTree {
             .collect();
         out.sort_unstable();
         out
+    }
+
+    /// Class-specific display data replacing `node`'s while `class` is selected.
+    pub fn class_override(&self, class: u32, node: NodeIdx) -> Option<&SkillOverride> {
+        let i = *self.class_overrides.get(class as usize)?.get(&node)?;
+        self.skill_overrides.get(i)
+    }
+
+    /// Index of the class that lists ascendancy `id`.
+    pub fn class_of_ascendancy(&self, id: &str) -> Option<u32> {
+        self.classes.iter().position(|c| c.ascendancies.iter().any(|a| a.id == id)).map(|i| i as u32)
     }
 
     /// Start node of the ascendancy with data id `id` (e.g. "Monk3").

@@ -123,6 +123,7 @@ impl Builder {
             ascendancy: None,
             pos: None,
             effect_image: None,
+            ..Default::default()
         });
         self.members[group].push(self.nodes.len() - 1);
         self.nodes.len() - 1
@@ -262,10 +263,12 @@ pub fn generate(p: &SyntheticParams) -> RawTree {
             .map(|c| ClassDef {
                 name: format!("Synthetic Class {}", (b'A' + c as u8) as char),
                 ascendancies: vec![],
+                ..Default::default()
             })
             .collect(),
         groups: b.groups,
         nodes: b.nodes,
+        ..Default::default()
     }
 }
 

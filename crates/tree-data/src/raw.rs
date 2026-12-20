@@ -25,6 +25,11 @@ pub struct RawTree {
     pub classes: Vec<ClassDef>,
     pub groups: Vec<RawGroup>,
     pub nodes: Vec<RawNode>,
+    /// Replacement name/icon/stats for nodes near shared class starts, keyed
+    /// by [`SkillOverride::id`] and selected per class via
+    /// [`ClassDef::override_pairs`].
+    #[serde(default)]
+    pub skill_overrides: Vec<SkillOverride>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -32,6 +37,14 @@ pub struct ClassDef {
     pub name: String,
     #[serde(default)]
     pub ascendancies: Vec<AscendancyDef>,
+    /// Starting Strength, Dexterity, Intelligence.
+    #[serde(default)]
+    pub base_attributes: [u32; 3],
+    /// `[base node, override]`: while this class is selected, node `base` is
+    /// shown with the [`SkillOverride`] whose id is `override` (GGG
+    /// `overridePairs`).
+    #[serde(default)]
+    pub override_pairs: Vec<[NodeId; 2]>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -71,6 +84,8 @@ pub struct NodeFlags {
     pub hide_connection: bool,
     pub blighted: bool,
     pub multiple_choice: bool,
+    /// Costs no passive point (GGG `isFree`).
+    pub free: bool,
     /// Indices into [`RawTree::classes`] of the classes starting here (PoE2
     /// shares start nodes between pairs of classes).
     pub class_start: Vec<u32>,
@@ -110,6 +125,35 @@ pub struct RawNode {
     /// Background art drawn behind a mastery / group-centre node.
     #[serde(default)]
     pub effect_image: Option<String>,
+    /// Point-budget changes while the node is allocated.
+    #[serde(default)]
+    pub grants: PointGrants,
+    /// Nodes that must all be allocated before this one can be (GGG
+    /// `unlockConstraint.nodes`).
+    #[serde(default)]
+    pub unlock: Vec<NodeId>,
+}
+
+/// Changes to the point budgets granted by an allocated node, e.g. Oracle
+/// "Passive Point" (+1 passive) or Witchhunter "Weapon Master" (-100 passive,
+/// +100 weapon set).
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct PointGrants {
+    pub passive: i32,
+    pub weapon_set: i32,
+}
+
+/// Class-specific replacement of a node's display data.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct SkillOverride {
+    pub id: NodeId,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub icon: Option<String>,
+    #[serde(default)]
+    pub stats: Vec<String>,
 }
 
 /// An (undirected) connection to another node, plus how to draw it.
