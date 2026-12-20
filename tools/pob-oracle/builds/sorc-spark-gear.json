@@ -1,0 +1,11 @@
+{
+  "name": "sorc-spark-gear",
+  "class": "Sorceress",
+  "level": 90,
+  "nodes": [4739, 18845, 1755, 41965, 51184, 44871, 30346, 34006, 15408, 2254, 29502, 47307, 36302, 15618, 48821],
+  "items": [
+    "Rarity: RARE\nOracle Twig\nAttuned Wand\nQuality: 20\nImplicits: 0\n60% increased Spell Damage\n30% increased Lightning Damage\n14% increased Cast Speed\n+20% to Critical Hit Chance for Spells",
+    "Rarity: RARE\nOracle Shroud\nSilk Robe\nQuality: 20\nImplicits: 0\n+40 to maximum Energy Shield\n50% increased Energy Shield\n+70 to maximum Life\n+35% to Cold Resistance\n+20 to Intelligence"
+  ],
+  "skills": ["Spark 20/0  1"]
+}

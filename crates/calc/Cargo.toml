@@ -1,0 +1,10 @@
+[package]
+name = "calc"
+description = "Damage and defence calculator: modifier database and offence/defence pipeline, checked against Path of Building"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

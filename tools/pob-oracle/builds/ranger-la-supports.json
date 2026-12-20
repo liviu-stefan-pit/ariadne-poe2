@@ -1,0 +1,10 @@
+{
+  "name": "ranger-la-supports",
+  "class": "Ranger",
+  "level": 90,
+  "nodes": [56651, 35234, 6789, 4313, 28992, 35987],
+  "items": [
+    "Rarity: RARE\nOracle Song\nWarmonger Bow\nQuality: 20\nImplicits: 0\nAdds 20 to 40 Physical Damage\n80% increased Physical Damage\n10% increased Attack Speed\n+1.5% to Critical Hit Chance"
+  ],
+  "skills": ["Lightning Arrow 20/0  1\nDeliberation 1/0  1\nHeft 1/0  1"]
+}

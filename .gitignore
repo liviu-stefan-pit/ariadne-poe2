@@ -13,3 +13,8 @@ Thumbs.db
 
 # Tree packs are derived from GGG's unlicensed export (built by crates/tree-compiler).
 /data/packs/
+
+# PoB oracle host build output.
+/tools/pob-oracle/host/target/
+# Game data and parsed modifiers exported from a local Path of Building clone (tools/pob-oracle/export.lua).
+/data/pob-export/

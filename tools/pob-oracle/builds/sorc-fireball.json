@@ -1,0 +1,10 @@
+{
+  "name": "sorc-fireball",
+  "class": "Sorceress",
+  "level": 90,
+  "nodes": [4739, 18845, 1755, 41965, 51184, 57626, 6752],
+  "items": [
+    "Rarity: RARE\nOracle Twig\nAttuned Wand\nQuality: 20\nImplicits: 0\n60% increased Spell Damage\n30% increased Fire Damage\n+20% to Critical Hit Chance for Spells"
+  ],
+  "skills": ["Fireball 20/0  1"]
+}

@@ -1,0 +1,12 @@
+[package]
+name = "pob-host"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Minimal LuaJIT host: runs a Lua script on Path of Building's own lua51.dll (LuaJIT 2.1), headless."
+
+# Not a member of the Ariadne workspace: a dev tool, Windows-only (loads PoB's runtime DLLs).
+[workspace]
+
+[dependencies]
+libloading = "0.8"

@@ -1,0 +1,10 @@
+{
+  "name": "sorc-arc-supports",
+  "class": "Sorceress",
+  "level": 90,
+  "nodes": [4739, 18845, 1755, 41965, 51184, 36479],
+  "items": [
+    "Rarity: RARE\nOracle Twig\nAttuned Wand\nQuality: 20\nImplicits: 0\n60% increased Spell Damage\n30% increased Lightning Damage"
+  ],
+  "skills": ["Arc 20/0  1\nControlled Destruction 1/0  1\nElemental Focus 1/0  1"]
+}

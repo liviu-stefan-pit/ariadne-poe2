@@ -1,0 +1,11 @@
+{
+  "name": "ranger-la-gear",
+  "class": "Ranger",
+  "level": 90,
+  "nodes": [56651, 35234, 6789, 4313, 28992, 35987, 64352, 54176, 23915, 26319],
+  "items": [
+    "Rarity: RARE\nOracle Song\nWarmonger Bow\nQuality: 20\nImplicits: 0\nAdds 20 to 40 Physical Damage\nAdds 10 to 60 Lightning Damage\n80% increased Physical Damage\n10% increased Attack Speed\n+1.5% to Critical Hit Chance",
+    "Rarity: RARE\nOracle Loop\nRuby Ring\nImplicits: 1\n+25% to Fire Resistance\n+60 to maximum Life\n+30% to Lightning Resistance\n+15 to Dexterity\nAdds 5 to 10 Physical Damage to Attacks\n12% increased Lightning Damage"
+  ],
+  "skills": ["Lightning Arrow 20/0  1"]
+}
