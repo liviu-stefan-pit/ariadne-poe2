@@ -617,7 +617,12 @@ impl TreeView {
                 (0, Color32::from_white_alpha(22))
             } else if faded {
                 (0, DIM)
-            } else if soft && ma != Mark::Path && mb != Mark::Path && ma != Mark::Refund && mb != Mark::Refund {
+            } else if soft
+                && ma != Mark::Path
+                && mb != Mark::Path
+                && ma != Mark::Refund
+                && mb != Mark::Refund
+            {
                 (0, SOFT_DIM)
             } else if ma == Mark::Refund || mb == Mark::Refund {
                 (2, Palette::REFUND)
@@ -745,7 +750,9 @@ impl TreeView {
         frames.paint(painter);
         if z >= ICON_MIN_ZOOM {
             for &i in &self.visible_buf {
-                let Some(a) = alloc.attribute(i).filter(|_| alloc.is_allocated(i)) else { continue };
+                let Some(a) = alloc.attribute(i).filter(|_| alloc.is_allocated(i)) else {
+                    continue;
+                };
                 let col = match a {
                     planner_core::Attribute::Strength => Color32::from_rgb(220, 70, 60),
                     planner_core::Attribute::Dexterity => Color32::from_rgb(80, 200, 100),
@@ -868,7 +875,8 @@ impl TreeView {
                 Mark::None => Palette::UNALLOCATED,
             };
             let plain = marks[i as usize] == Mark::None && !alloc.is_allocated(i);
-            let ghost = look.show_hidden && look.nodes[i as usize] & HIDDEN != 0 && !alloc.is_allocated(i);
+            let ghost =
+                look.show_hidden && look.nodes[i as usize] & HIDDEN != 0 && !alloc.is_allocated(i);
             let fill = if ghost {
                 fill.gamma_multiply(0.25)
             } else if look.nodes[i as usize] & FADED != 0 && plain {
@@ -880,7 +888,11 @@ impl TreeView {
             };
             shapes.push(Shape::circle_filled(c, r, fill));
             if ghost {
-                shapes.push(Shape::circle_stroke(c, r + 2.0, Stroke::new(1.2, Color32::from_rgb(110, 130, 170))));
+                shapes.push(Shape::circle_stroke(
+                    c,
+                    r + 2.0,
+                    Stroke::new(1.2, Color32::from_rgb(110, 130, 170)),
+                ));
             }
             if look.rings.binary_search(&i).is_ok() {
                 search_ring(painter, c, r);

@@ -206,8 +206,8 @@ impl Focus {
             self.look.nodes[i] = f;
         }
         for (e, out) in tree.edges.iter().zip(&mut self.look.edges) {
-            *out =
-                (self.look.nodes[e.a as usize] | self.look.nodes[e.b as usize]) & (FADED | HIDDEN | SOFT);
+            *out = (self.look.nodes[e.a as usize] | self.look.nodes[e.b as usize])
+                & (FADED | HIDDEN | SOFT);
         }
     }
 
@@ -440,7 +440,8 @@ impl Focus {
             }
         });
         ui.toggle_value(&mut self.panel_open, "Filters");
-        ui.checkbox(&mut self.look.show_hidden, "Show hidden").on_hover_text("Draw hidden nodes as ghosts so they can be unhidden (H)");
+        ui.checkbox(&mut self.look.show_hidden, "Show hidden")
+            .on_hover_text("Draw hidden nodes as ghosts so they can be unhidden (H)");
         let hidden = format!("Unhide all ({})", self.hidden_count);
         if ui
             .add_enabled(self.hidden_count > 0, egui::Button::new(hidden))

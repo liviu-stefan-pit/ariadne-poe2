@@ -7,7 +7,10 @@ pub const SECTIONS: &[(&str, &[(&str, &str)])] = &[
         "Tree",
         &[
             ("Left-click a node", "Allocate it (and the path to it)"),
-            ("Right-click a node", "Open the node menu: allocate, refund, attribute, hide"),
+            (
+                "Right-click a node",
+                "Open the node menu: allocate, refund, attribute, hide",
+            ),
             ("Drag", "Pan the view"),
             ("Mouse wheel / pinch", "Zoom at the cursor"),
             ("Fit button", "Fit the whole tree in view"),

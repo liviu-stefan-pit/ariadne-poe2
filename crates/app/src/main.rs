@@ -19,8 +19,8 @@ mod presets;
 mod rules;
 mod search;
 mod settings;
-mod shortcuts;
 mod share;
+mod shortcuts;
 mod stats;
 mod suggest;
 mod theme;
@@ -540,7 +540,11 @@ impl PlannerApp {
             }
             ui.separator();
         }
-        if !allocated && ui.add(egui::Button::new("Allocate").shortcut_text("Left-click")).clicked() {
+        if !allocated
+            && ui
+                .add(egui::Button::new("Allocate").shortcut_text("Left-click"))
+                .clicked()
+        {
             self.allocate_node(n);
             ui.close();
         }
@@ -551,20 +555,32 @@ impl PlannerApp {
             ui.close();
         }
         if self.focus.is_manually_hidden(n) {
-            if ui.add(egui::Button::new("Unhide node").shortcut_text("Alt+click")).clicked() {
+            if ui
+                .add(egui::Button::new("Unhide node").shortcut_text("Alt+click"))
+                .clicked()
+            {
                 self.focus.toggle_hidden(n, false);
                 ui.close();
             }
-            if ui.add(egui::Button::new("Unhide group").shortcut_text("Alt+Shift+click")).clicked() {
+            if ui
+                .add(egui::Button::new("Unhide group").shortcut_text("Alt+Shift+click"))
+                .clicked()
+            {
                 self.focus.toggle_hidden(n, true);
                 ui.close();
             }
         } else {
-            if ui.add(egui::Button::new("Hide node").shortcut_text("Alt+click")).clicked() {
+            if ui
+                .add(egui::Button::new("Hide node").shortcut_text("Alt+click"))
+                .clicked()
+            {
                 self.focus.toggle_hidden(n, false);
                 ui.close();
             }
-            if ui.add(egui::Button::new("Hide group").shortcut_text("Alt+Shift+click")).clicked() {
+            if ui
+                .add(egui::Button::new("Hide group").shortcut_text("Alt+Shift+click"))
+                .clicked()
+            {
                 self.focus.toggle_hidden(n, true);
                 ui.close();
             }
@@ -607,7 +623,10 @@ impl PlannerApp {
                             .color(Color32::from_rgb(232, 210, 150)),
                     );
                     ui.label(RichText::new(kind).weak());
-                    let chosen = self.alloc.attribute(n).filter(|_| self.alloc.is_allocated(n));
+                    let chosen = self
+                        .alloc
+                        .attribute(n)
+                        .filter(|_| self.alloc.is_allocated(n));
                     for s in &node.stats {
                         let s = &attribute_line(s, chosen);
                         ui.label(RichText::new(s).color(Color32::from_rgb(140, 160, 230)));
@@ -698,7 +717,9 @@ fn backdrops(tree: &PassiveTree, class: u32, ascendancy: Option<&str>) -> Vec<Ba
 
 /// A "+5 to any Attribute" line rewritten for the chosen attribute.
 fn attribute_line(line: &str, chosen: Option<Attribute>) -> String {
-    let Some(a) = chosen else { return line.to_owned() };
+    let Some(a) = chosen else {
+        return line.to_owned();
+    };
     let name = match a {
         Attribute::Strength => "Strength",
         Attribute::Dexterity => "Dexterity",
@@ -736,7 +757,9 @@ impl eframe::App for PlannerApp {
         });
         self.settings.window(ctx);
         self.shortcuts.window(ctx);
-        if !ctx.egui_wants_keyboard_input() && ctx.input(|i| i.key_pressed(egui::Key::H) && !i.modifiers.any()) {
+        if !ctx.egui_wants_keyboard_input()
+            && ctx.input(|i| i.key_pressed(egui::Key::H) && !i.modifiers.any())
+        {
             self.focus.look.show_hidden ^= true;
         }
         self.suggest.set_enabled(self.settings.node_suggestions);

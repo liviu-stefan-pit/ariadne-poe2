@@ -111,7 +111,10 @@ impl StatIndex {
             node_stats.push(v);
         }
         let mut attr_ids = [0u32; 3];
-        for (slot, name) in attr_ids.iter_mut().zip(["Strength", "Dexterity", "Intelligence"]) {
+        for (slot, name) in attr_ids
+            .iter_mut()
+            .zip(["Strength", "Dexterity", "Intelligence"])
+        {
             let key = parse_stat(&format!("+5 to {name}")).key;
             *slot = *ids.entry(key.clone()).or_insert_with(|| {
                 keys.push(key);
@@ -119,7 +122,10 @@ impl StatIndex {
                 (keys.len() - 1) as u32
             });
         }
-        let any_attr = keys.iter().map(|k| k.to_ascii_lowercase().contains("to any attribute")).collect();
+        let any_attr = keys
+            .iter()
+            .map(|k| k.to_ascii_lowercase().contains("to any attribute"))
+            .collect();
         let groups = keys.iter().map(|k| classify(k)).collect();
         Self {
             keys,
@@ -313,7 +319,10 @@ mod tests {
             panel.totals[id]
         };
         assert!(alloc.set_attribute(&tree, node, Attribute::Strength));
-        let (dex0, str0) = (total(&alloc, 1, "+# to Dexterity"), total(&alloc, 1, "+# to Strength"));
+        let (dex0, str0) = (
+            total(&alloc, 1, "+# to Dexterity"),
+            total(&alloc, 1, "+# to Strength"),
+        );
         assert!(alloc.set_attribute(&tree, node, Attribute::Dexterity));
         assert_eq!(total(&alloc, 2, "+# to Dexterity"), dex0 + 5.0);
         assert_eq!(total(&alloc, 2, "+# to Strength"), str0 - 5.0);
