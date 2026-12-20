@@ -1,0 +1,5 @@
+Ariadne is a free, fast Path of Exile 2 passive tree planner.
+
+This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
+
+Grinding Gear Games' tree data is not included: it is downloaded on first launch.

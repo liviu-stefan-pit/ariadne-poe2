@@ -39,8 +39,21 @@ jobs:
           "@ | Set-Content "$name/README.txt"
           Compress-Archive -Path $name -DestinationPath "$name.zip"
           "ZIP=$name.zip" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: Build installer
+        shell: pwsh
+        run: |
+          # Inno Setup is preinstalled on windows-latest runners but not always on PATH.
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          & $iscc "/DAppVersion=$version" "/DExeSource=$PWD\target\release\poe2-planner.exe" installer\ariadne.iss
+          if ($LASTEXITCODE -ne 0) { throw 'iscc failed' }
+          "SETUP=dist/Ariadne-Setup-$version.exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          files: ${{ env.ZIP }}
+          files: |
+            ${{ env.ZIP }}
+            ${{ env.SETUP }}
           generate_release_notes: true
