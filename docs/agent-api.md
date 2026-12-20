@@ -17,8 +17,10 @@ Register once (use the full path to your `poe2-planner.exe`):
 claude mcp add ariadne -- C:\path\to\poe2-planner.exe --mcp
 ```
 
-Claude Code then starts Ariadne when it needs it: the window opens as usual and the API runs over
-the process's stdin/stdout. Closing the window ends the connection.
+Claude Code starts `poe2-planner.exe --mcp` for every session in that project, but Ariadne stays
+windowless (about 18 MB, no art loaded) until the agent first calls a tool; only then does the
+window open. If the session ends without using a tool, the process just exits. The API runs over the
+process's stdin/stdout; closing the window ends the connection.
 
 ### Mode 2: Ariadne is already running (HTTP)
 
@@ -101,7 +103,7 @@ cargo build -p app --release
 node tools/mcp-smoke.mjs
 ```
 
-It starts `poe2-planner.exe --mcp` (the window opens, so you can watch), lists the tools, then runs `set_class`
+It starts `poe2-planner.exe --mcp` (the window opens on the first tool call, so you can watch), lists the tools, then runs `set_class`
 Huntress, `set_ascendancy` Amazon, `allocate` "Honed Instincts", `focus_node` and `get_build`, and exits 0 only if
 every call succeeded. Set `PAUSE_MS=9000` to slow it down for a screenshot; edit `STEPS` in the script to try other
 tools. Expected on screen: Huntress with the Amazon art in the centre, `Points: 5/123`, the path to Honed Instincts

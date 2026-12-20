@@ -16,7 +16,7 @@ mod api;
 mod server;
 
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -73,11 +73,13 @@ pub struct Job {
 pub struct Bridge {
     tx: Sender<Job>,
     ctx: Arc<OnceLock<egui::Context>>,
+    gate: Arc<Gate>,
 }
 
 impl Bridge {
     /// Run a request on the UI thread and wait for its answer.
     pub async fn call(&self, req: Request) -> Result<Value, String> {
+        self.gate.set(Gate::OPEN);
         let (reply, rx) = tokio::sync::oneshot::channel();
         self.tx
             .send(Job { req, reply })
@@ -92,6 +94,30 @@ impl Bridge {
                 "The Ariadne window did not answer in 20 s. If it is minimised, restore it and try again."
                     .into(),
             ),
+        }
+    }
+}
+
+/// `--mcp` start-up gate: the window opens only once the agent first calls a tool, so a
+/// Claude session that merely has the server registered never puts a window on screen
+/// (or loads the art).
+#[derive(Default)]
+struct Gate {
+    state: Mutex<u8>,
+    cv: Condvar,
+}
+
+impl Gate {
+    const WAITING: u8 = 0;
+    const OPEN: u8 = 1;
+    const CLOSED: u8 = 2;
+
+    /// Leave `WAITING` (later calls change nothing).
+    fn set(&self, to: u8) {
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if *s == Self::WAITING {
+            *s = to;
+            self.cv.notify_all();
         }
     }
 }
@@ -128,6 +154,7 @@ impl Default for Host {
             bridge: Bridge {
                 tx,
                 ctx: Arc::default(),
+                gate: Arc::default(),
             },
             stdio: false,
             http: None,
@@ -158,14 +185,28 @@ impl Host {
     pub fn start_stdio(&mut self) {
         self.stdio = true;
         let bridge = self.bridge();
+        let gate = Arc::clone(&self.bridge.gate);
         std::thread::Builder::new()
             .name("mcp-stdio".into())
             .spawn(move || {
                 if let Err(e) = server::run_stdio(bridge) {
                     eprintln!("mcp (stdio): {e}");
                 }
+                // The client went away before using a tool: let `main` exit without a window.
+                gate.set(Gate::CLOSED);
             })
             .expect("spawn the MCP thread");
+    }
+
+    /// Block until the agent first calls a tool (`true`) or the stdio client disconnects
+    /// without calling one (`false`). Used by `--mcp` before the window is created.
+    pub fn wait_for_first_call(&self) -> bool {
+        let gate = &self.bridge.gate;
+        let mut s = gate.state.lock().unwrap_or_else(|e| e.into_inner());
+        while *s == Gate::WAITING {
+            s = gate.cv.wait(s).unwrap_or_else(|e| e.into_inner());
+        }
+        *s == Gate::OPEN
     }
 
     fn start_http(&mut self) -> Result<(), String> {

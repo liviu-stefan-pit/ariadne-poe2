@@ -162,7 +162,18 @@ mod native {
             ..Default::default()
         };
         let describe = source.describe();
-        let mcp = args.mcp;
+        // `--mcp`: serve the agent API first and open the window (and load the art) only when
+        // the agent first calls a tool. Claude Code starts this server for every session in
+        // the project, so most launches never need a window at all.
+        let mut agent_host = None;
+        if args.mcp {
+            let mut host = agent::Host::default();
+            host.start_stdio();
+            if !host.wait_for_first_call() {
+                return Ok(());
+            }
+            agent_host = Some(host);
+        }
         eframe::run_native(
             "Ariadne",
             options,
@@ -173,10 +184,13 @@ mod native {
                     None => Art::empty(),
                 };
                 let mut app = PlannerApp::new(tree, art, describe, load_ms);
-                app.agent.set_ctx(&cc.egui_ctx);
-                if mcp {
-                    app.agent.start_stdio();
+                if let Some(host) = agent_host.take() {
+                    // Already serving stdio; its first request waits in the channel.
+                    app.agent = host;
                 }
+                app.agent.set_ctx(&cc.egui_ctx);
+                // A request that arrived before the context existed found nothing to wake.
+                cc.egui_ctx.request_repaint();
                 Ok(Box::new(app))
             }),
         )?;
