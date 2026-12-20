@@ -1,0 +1,46 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release -p app
+      - name: Package
+        shell: pwsh
+        run: |
+          $name = "Ariadne-${{ github.ref_name }}-windows-x64"
+          New-Item -ItemType Directory $name | Out-Null
+          Copy-Item target/release/poe2-planner.exe "$name/Ariadne.exe"
+          Copy-Item LICENSE-MIT, LICENSE-APACHE $name
+          @"
+          Ariadne ${{ github.ref_name }} - a free, fast Path of Exile 2 passive tree planner.
+
+          Run Ariadne.exe. On first launch it downloads Grinding Gear Games' passive tree
+          export from GitHub (about 8 MB, needs internet once) and caches it under
+          %LOCALAPPDATA%\Ariadne\tree. Later launches start instantly.
+
+          Windows SmartScreen may warn because the exe is unsigned:
+          click "More info" then "Run anyway".
+
+          Source and docs: https://github.com/${{ github.repository }}
+
+          This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
+          "@ | Set-Content "$name/README.txt"
+          Compress-Archive -Path $name -DestinationPath "$name.zip"
+          "ZIP=$name.zip" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.ZIP }}
+          generate_release_notes: true
