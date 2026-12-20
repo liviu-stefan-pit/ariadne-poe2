@@ -320,8 +320,14 @@ impl PlannerApp {
                 self.view.fit();
             }
             ui.separator();
-            let (main, asc) = self.alloc.points(&self.tree);
-            ui.label(RichText::new(format!("Points: {main}  Ascendancy: {asc}")).strong());
+            let p = self.alloc.points(&self.tree);
+            ui.label(
+                RichText::new(format!(
+                    "Points: {}/{}  Ascendancy: {}/{}",
+                    p.passive_spent, p.passive_max, p.ascendancy_spent, p.ascendancy_max
+                ))
+                .strong(),
+            );
             ui.separator();
             ui.checkbox(&mut self.continuous, "Continuous repaint (benchmark)");
             ui.separator();
@@ -442,9 +448,9 @@ impl eframe::App for PlannerApp {
                 self.view.show(ui, &self.tree, &self.alloc, &self.marks, &self.art, &self.backdrops);
             match event {
                 Some(Event::Allocate(n)) => {
-                    match self.alloc.allocate_path(&self.tree, n) {
-                        Some(_) => self.status.clear(),
-                        None => self.status = "Node is not reachable".into(),
+                    match self.alloc.try_allocate(&self.tree, n) {
+                        Ok(_) => self.status.clear(),
+                        Err(e) => self.status = e.to_string(),
                     }
                     self.alloc_version += 1;
                 }

@@ -12,6 +12,9 @@ pub mod tree;
 pub use geometry::{EdgeShape, Pos};
 pub use loader::{JsonFileSource, LoadError, TreeSource, load};
 pub use ggg::GggExportSource;
-pub use raw::{AscendancyDef, ClassDef, Connection, Constants, NodeFlags, NodeId, RawGroup, RawNode, RawTree};
+pub use raw::{
+    AscendancyDef, ClassDef, Connection, Constants, NodeFlags, NodeId, PointGrants, RawGroup, RawNode, RawTree,
+    SkillOverride,
+};
 pub use synthetic::{SyntheticParams, SyntheticSource};
 pub use tree::{Edge, Group, Node, NodeIdx, NodeKind, PassiveTree};

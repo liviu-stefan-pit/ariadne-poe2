@@ -12,7 +12,8 @@ use serde::Deserialize;
 
 use crate::loader::{LoadError, TreeSource};
 use crate::raw::{
-    AscendancyDef, ClassDef, Connection, Constants, NodeFlags, NodeId, RawGroup, RawNode, RawTree,
+    AscendancyDef, ClassDef, Connection, Constants, NodeFlags, NodeId, PointGrants, RawGroup, RawNode, RawTree,
+    SkillOverride,
 };
 
 /// Reads `<dir>/data.json` of a local clone of the export.
@@ -37,6 +38,18 @@ struct Data {
     classes: Vec<GClass>,
     groups: HashMap<String, GGroup>,
     nodes: HashMap<String, GNode>,
+    #[serde(default, rename = "skillOverrides")]
+    skill_overrides: HashMap<String, GOverride>,
+}
+
+#[derive(Deserialize)]
+struct GOverride {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    icon: Option<String>,
+    #[serde(default)]
+    stats: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -44,6 +57,15 @@ struct GClass {
     name: String,
     #[serde(default)]
     ascendancies: Vec<GAscendancy>,
+    #[serde(default)]
+    base_str: u32,
+    #[serde(default)]
+    base_dex: u32,
+    #[serde(default)]
+    base_int: u32,
+    /// `{"base id": override id}`, or `[]` when empty.
+    #[serde(default, rename = "overridePairs")]
+    override_pairs: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -94,6 +116,17 @@ struct GNode {
     ascendancy_id: Option<String>,
     class_start_index: Option<serde_json::Value>,
     active_effect_image: Option<String>,
+    is_free: bool,
+    granted_passive_points: i32,
+    passive_points_granted: i32,
+    weapon_passive_points_granted: i32,
+    unlock_constraint: Option<GUnlock>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct GUnlock {
+    nodes: Vec<NodeId>,
 }
 
 #[derive(Deserialize)]
@@ -183,10 +216,16 @@ pub fn parse(bytes: &[u8]) -> Result<RawTree, LoadError> {
                 hide_connection: n.hide_connection,
                 blighted: n.is_blighted,
                 multiple_choice: n.is_multiple_choice || n.is_multiple_choice_option,
+                free: n.is_free,
                 class_start,
             },
             ascendancy: n.ascendancy_id,
             effect_image: n.active_effect_image,
+            grants: PointGrants {
+                passive: n.granted_passive_points + n.passive_points_granted,
+                weapon_set: n.weapon_passive_points_granted,
+            },
+            unlock: n.unlock_constraint.map(|u| u.nodes).unwrap_or_default(),
         });
     }
     // HashMap order is random; keep the tree deterministic.
@@ -203,6 +242,14 @@ pub fn parse(bytes: &[u8]) -> Result<RawTree, LoadError> {
         .classes
         .into_iter()
         .map(|c| ClassDef {
+            base_attributes: [c.base_str, c.base_dex, c.base_int],
+            override_pairs: match &c.override_pairs {
+                Some(serde_json::Value::Object(m)) => m
+                    .iter()
+                    .filter_map(|(k, v)| Some([k.parse().ok()?, u32::try_from(v.as_u64()?).ok()?]))
+                    .collect(),
+                _ => Vec::new(),
+            },
             name: c.name,
             ascendancies: c
                 .ascendancies
@@ -216,7 +263,21 @@ pub fn parse(bytes: &[u8]) -> Result<RawTree, LoadError> {
         })
         .collect();
 
-    Ok(RawTree { version: "GGG export".into(), constants: Constants::poe2(), classes, groups, nodes })
+    let mut skill_overrides: Vec<SkillOverride> = data
+        .skill_overrides
+        .into_iter()
+        .filter_map(|(k, o)| {
+            Some(SkillOverride {
+                id: k.parse().ok()?,
+                name: clean_markup(&o.name),
+                icon: o.icon,
+                stats: o.stats.iter().flat_map(|s| s.lines().map(clean_markup).collect::<Vec<_>>()).collect(),
+            })
+        })
+        .collect();
+    skill_overrides.sort_unstable_by_key(|o| o.id);
+
+    Ok(RawTree { version: "GGG export".into(), constants: Constants::poe2(), classes, groups, nodes, skill_overrides })
 }
 
 /// `"[EnergyShield|Energy Shield] does [Melee]"` -> `"Energy Shield does Melee"`.
