@@ -14,6 +14,7 @@
 //! - Refunding removes every node that loses its connection (or its unlock).
 
 mod budget;
+pub mod diff;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, VecDeque};

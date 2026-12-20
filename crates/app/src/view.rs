@@ -333,6 +333,20 @@ impl TreeView {
         self.zoom
     }
 
+    /// Screen position of a world point inside the view `rect` (for overlays).
+    pub fn screen_pos(&self, rect: Rect, p: Pos) -> Pos2 {
+        rect.center()
+            + vec2(
+                (p.x - self.center.x) * self.zoom,
+                (p.y - self.center.y) * self.zoom,
+            )
+    }
+
+    /// On-screen radius of node `i`.
+    pub fn node_radius_px(&self, i: NodeIdx) -> f32 {
+        (self.radii[i as usize] * self.zoom).max(3.0)
+    }
+
     fn to_world(&self, rect: Rect, s: Pos2) -> Pos {
         let d = (s - rect.center()) / self.zoom;
         Pos::new(self.center.x + d.x, self.center.y + d.y)

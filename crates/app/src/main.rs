@@ -10,6 +10,7 @@
 
 mod art;
 mod bench;
+mod compare;
 mod focus;
 mod presets;
 mod rules;
@@ -202,6 +203,7 @@ struct PlannerApp {
     search_index: SearchIndex,
     focus: Focus,
     stats: StatsPanel,
+    compare: compare::Compare,
     marks: Vec<Mark>,
     marked: Vec<NodeIdx>,
     preview_for: Option<NodeIdx>,
@@ -261,6 +263,7 @@ impl PlannerApp {
             search_index,
             focus,
             stats,
+            compare: Default::default(),
             marks,
             marked: Vec::new(),
             preview_for: None,
@@ -587,6 +590,8 @@ impl eframe::App for PlannerApp {
                 ui.separator();
                 self.focus.ui(ui);
                 self.stats.toggle(ui);
+                ui.separator();
+                self.compare.toggle(ui);
             });
         });
         if let Some(imp) = self.share.ui(ctx, &self.tree, &self.alloc) {
@@ -595,6 +600,12 @@ impl eframe::App for PlannerApp {
         self.focus.side_panel(ui, &self.tree, &self.search_index);
         self.stats.update(&self.alloc, self.alloc_version);
         self.stats.side_panel(ui);
+        if let Some(n) = self
+            .compare
+            .ui(ctx, &self.tree, &self.alloc, self.alloc_version)
+        {
+            self.view.focus(self.tree.node(n).pos);
+        }
         self.focus
             .update(&self.tree, &self.search, &self.search_index);
 
@@ -603,6 +614,7 @@ impl eframe::App for PlannerApp {
             // below if the hover changed, so it lags at most one frame.
             let (response, event) =
                 self.view.show(ui, &self.tree, &self.alloc, &self.marks, &self.focus.look, &self.art, &self.backdrops);
+            self.compare.overlay(&ui.painter_at(response.rect), &self.view, &self.tree, response.rect);
             match event {
                 Some(Event::Allocate(n)) => {
                     match self.alloc.try_allocate(&self.tree, n) {
