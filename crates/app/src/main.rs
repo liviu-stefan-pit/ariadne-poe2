@@ -16,6 +16,7 @@ mod levelling;
 mod presets;
 mod rules;
 mod search;
+mod settings;
 mod share;
 mod stats;
 mod suggest;
@@ -210,6 +211,7 @@ struct PlannerApp {
     compare: compare::Compare,
     levelling: Levelling,
     suggest: Suggest,
+    settings: settings::Settings,
     marks: Vec<Mark>,
     marked: Vec<NodeIdx>,
     preview_for: Option<NodeIdx>,
@@ -272,6 +274,7 @@ impl PlannerApp {
             compare: Default::default(),
             levelling: Levelling::default(),
             suggest: Suggest::default(),
+            settings: Default::default(),
             marks,
             marked: Vec::new(),
             preview_for: None,
@@ -601,9 +604,11 @@ impl eframe::App for PlannerApp {
                 ui.separator();
                 self.compare.toggle(ui);
                 self.levelling.toggle(ui);
-                self.suggest.toggle(ui);
+                self.settings.button(ui);
             });
         });
+        self.settings.window(ctx);
+        self.suggest.set_enabled(self.settings.node_suggestions);
         if let Some(imp) = self.share.ui(ctx, &self.tree, &self.alloc) {
             self.apply_import(imp);
         }

@@ -1,4 +1,4 @@
-//! Node suggestions UI: an off-by-default toggle, a small list panel and
+//! Node suggestions UI: enabled only from settings (off by default), a small list panel and
 //! dashed green rings on the suggested nodes.
 //!
 //! Suggestions are recomputed only when the allocation version changes (and
@@ -35,9 +35,9 @@ pub struct Suggest {
 }
 
 impl Suggest {
-    pub fn toggle(&mut self, ui: &mut egui::Ui) {
-        ui.toggle_value(&mut self.open, "Suggestions")
-            .on_hover_text("Off by default. Nodes that fit your build's themes, per point spent.");
+    /// Driven by the settings checkbox; disabling drops all results.
+    pub fn set_enabled(&mut self, on: bool) {
+        self.open = on;
     }
 
     /// Recompute if enabled and the allocation changed.
