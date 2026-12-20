@@ -86,13 +86,13 @@ begin
   begin
     Cmd := 'claude mcp add --scope user ariadne -- "' + ExpandConstant('{app}\Ariadne.exe') + '" --mcp';
     if FindClaude = '' then
-      MsgBox('Claude Code ("claude") was not found on PATH, so Ariadne was not registered.' + #13#10#13#10 +
-             'Once Claude Code is installed, run this in a terminal:' + #13#10#13#10 + Cmd, mbInformation, MB_OK)
+      SuppressibleMsgBox('Claude Code ("claude") was not found on PATH, so Ariadne was not registered.' + #13#10#13#10 +
+             'Once Claude Code is installed, run this in a terminal:' + #13#10#13#10 + Cmd, mbInformation, MB_OK, IDOK)
     else
     begin
       RemoveMcp;  // ignore errors: a fresh install has nothing to remove
       if RunClaude('mcp add --scope user ariadne -- "' + ExpandConstant('{app}\Ariadne.exe') + '" --mcp') <> 0 then
-        MsgBox('Registering with Claude Code failed. You can do it later by running:' + #13#10#13#10 + Cmd, mbInformation, MB_OK);
+        SuppressibleMsgBox('Registering with Claude Code failed. You can do it later by running:' + #13#10#13#10 + Cmd, mbInformation, MB_OK, IDOK);
     end;
   end;
 end;
@@ -106,12 +106,12 @@ begin
   else if CurUninstallStep = usPostUninstall then
   begin
     DataDir := ExpandConstant('{localappdata}\Ariadne');
-    if DirExists(DataDir) then
+    if DirExists(DataDir) and not UninstallSilent then
       // Only the tree cache lives here. The saved build and settings (session.json in
       // %APPDATA%\Ariadne) are never touched by the uninstaller, so a new version finds them.
-      if MsgBox('Also delete Ariadne''s downloaded tree data (a cache)?' + #13#10#13#10 + DataDir + #13#10#13#10 +
+      if SuppressibleMsgBox('Also delete Ariadne''s downloaded tree data (a cache)?' + #13#10#13#10 + DataDir + #13#10#13#10 +
                 'Your saved build and settings are kept either way. Choose No to keep the tree data too (it is re-downloaded on demand).',
-                mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+                mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
         DelTree(DataDir, True, True, True);
   end;
 end;
