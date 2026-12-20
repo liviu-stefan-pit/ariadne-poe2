@@ -9,8 +9,15 @@ use serde::{Deserialize, Serialize};
 ///
 /// UNVERIFIED: taken from Path of Building PoE2 (`Build.lua`); no primary
 /// GGG source lists it.
-pub const QUEST_POINTS_BY_LEVEL: &[(u32, u32)] =
-    &[(1, 0), (16, 4), (33, 8), (46, 12), (54, 16), (61, 20), (65, 24)];
+pub const QUEST_POINTS_BY_LEVEL: &[(u32, u32)] = &[
+    (1, 0),
+    (16, 4),
+    (33, 8),
+    (46, 12),
+    (54, 16),
+    (61, 20),
+    (65, 24),
+];
 
 /// Ascendancy points: two per Ascension Trial difficulty, up to 8.
 pub const MAX_ASCENDANCY_POINTS: u32 = 8;
@@ -46,7 +53,12 @@ impl PointBudget {
             .rev()
             .find(|(l, _)| level >= *l)
             .map_or(0, |&(_, q)| q);
-        Self { passive: level - 1 + quest, ascendancy: MAX_ASCENDANCY_POINTS, weapon_set: quest, weapon_sets: 2 }
+        Self {
+            passive: level - 1 + quest,
+            ascendancy: MAX_ASCENDANCY_POINTS,
+            weapon_set: quest,
+            weapon_sets: 2,
+        }
     }
 }
 
@@ -87,7 +99,11 @@ impl Points {
         if self.ascendancy_spent > self.ascendancy_max {
             return Some(PointKind::Ascendancy);
         }
-        if let Some(k) = self.weapon_set_spent.iter().position(|&s| s > self.weapon_set_max) {
+        if let Some(k) = self
+            .weapon_set_spent
+            .iter()
+            .position(|&s| s > self.weapon_set_max)
+        {
             return Some(PointKind::WeaponSet(k as u8 + 1));
         }
         (self.passive_spent > self.passive_max).then_some(PointKind::Passive)

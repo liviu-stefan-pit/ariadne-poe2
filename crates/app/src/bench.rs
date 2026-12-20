@@ -22,20 +22,31 @@ pub struct Bench {
 /// What the app should do this frame.
 pub enum Step {
     /// Set up a phase: fit or zoom, and the search query.
-    Begin { fit: bool, query: &'static str },
+    Begin {
+        fit: bool,
+        query: &'static str,
+    },
     Continue,
     Done,
 }
 
 impl Bench {
     pub fn from_env() -> Option<Self> {
-        std::env::var_os("ARIADNE_BENCH").map(|_| Self { phase: 0, frame: 0, samples: Default::default(), last: None })
+        std::env::var_os("ARIADNE_BENCH").map(|_| Self {
+            phase: 0,
+            frame: 0,
+            samples: Default::default(),
+            last: None,
+        })
     }
 
     /// Call once per frame with (frame cpu ms, tree paint ms).
     pub fn tick(&mut self, cpu_ms: f32, tree_ms: f32) -> Step {
         let now = web_time::Instant::now();
-        let dt = self.last.replace(now).map_or(0.0, |t| now.duration_since(t).as_secs_f64() * 1000.0);
+        let dt = self
+            .last
+            .replace(now)
+            .map_or(0.0, |t| now.duration_since(t).as_secs_f64() * 1000.0);
         if self.phase >= PHASES.len() {
             return Step::Done;
         }

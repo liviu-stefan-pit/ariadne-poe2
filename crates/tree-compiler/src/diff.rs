@@ -24,7 +24,14 @@ impl TreeDiff {
     /// Nodes with any change (added/removed/modified).
     pub fn nodes_touched(&self) -> usize {
         let mut s: BTreeSet<NodeId> = BTreeSet::new();
-        for v in [&self.nodes_added, &self.nodes_removed, &self.stats_changed, &self.renamed, &self.moved, &self.flags_changed] {
+        for v in [
+            &self.nodes_added,
+            &self.nodes_removed,
+            &self.stats_changed,
+            &self.renamed,
+            &self.moved,
+            &self.flags_changed,
+        ] {
             s.extend(v.iter());
         }
         s.len()
@@ -32,7 +39,14 @@ impl TreeDiff {
 }
 
 fn edges(t: &RawTree) -> BTreeSet<(NodeId, NodeId)> {
-    t.nodes.iter().flat_map(|n| n.connections.iter().map(move |c| (n.id.min(c.id), n.id.max(c.id)))).collect()
+    t.nodes
+        .iter()
+        .flat_map(|n| {
+            n.connections
+                .iter()
+                .map(move |c| (n.id.min(c.id), n.id.max(c.id)))
+        })
+        .collect()
 }
 
 fn moved(a: &RawNode, b: &RawNode) -> bool {
@@ -65,18 +79,32 @@ pub fn diff(old: &RawTree, new: &RawTree) -> TreeDiff {
             }
         }
     }
-    d.nodes_removed = old.nodes.iter().filter(|n| !nm.contains_key(&n.id)).map(|n| n.id).collect();
+    d.nodes_removed = old
+        .nodes
+        .iter()
+        .filter(|n| !nm.contains_key(&n.id))
+        .map(|n| n.id)
+        .collect();
 
     let og: HashMap<_, _> = old.groups.iter().map(|g| (g.id, g)).collect();
     let ng: HashMap<_, _> = new.groups.iter().map(|g| (g.id, g)).collect();
     for g in &new.groups {
         match og.get(&g.id) {
             None => d.groups_added.push(g.id),
-            Some(o) if (o.x - g.x).abs() > 0.5 || (o.y - g.y).abs() > 0.5 || o.orbits != g.orbits => d.groups_changed.push(g.id),
+            Some(o)
+                if (o.x - g.x).abs() > 0.5 || (o.y - g.y).abs() > 0.5 || o.orbits != g.orbits =>
+            {
+                d.groups_changed.push(g.id)
+            }
             _ => {}
         }
     }
-    d.groups_removed = old.groups.iter().filter(|g| !ng.contains_key(&g.id)).map(|g| g.id).collect();
+    d.groups_removed = old
+        .groups
+        .iter()
+        .filter(|g| !ng.contains_key(&g.id))
+        .map(|g| g.id)
+        .collect();
 
     let (oe, ne) = (edges(old), edges(new));
     d.edges_added = ne.difference(&oe).count();
@@ -101,9 +129,30 @@ fn list(out: &mut String, title: &str, ids: &[NodeId], tree: &RawTree, limit: us
 /// Short markdown changelog. `old_tree` supplies names for removed nodes.
 pub fn changelog(from: &str, to: &str, d: &TreeDiff, old: &RawTree, new: &RawTree) -> String {
     let mut s = format!("# Passive tree {from} -> {to}\n\n");
-    let _ = writeln!(s, "- nodes: {} -> {} (+{} / -{}), {} touched in total", old.nodes.len(), new.nodes.len(), d.nodes_added.len(), d.nodes_removed.len(), d.nodes_touched());
-    let _ = writeln!(s, "- stats changed on {} nodes, renamed {}, moved {}, flags/ascendancy changed {}", d.stats_changed.len(), d.renamed.len(), d.moved.len(), d.flags_changed.len());
-    let _ = writeln!(s, "- groups: +{} / -{} / ~{}", d.groups_added.len(), d.groups_removed.len(), d.groups_changed.len());
+    let _ = writeln!(
+        s,
+        "- nodes: {} -> {} (+{} / -{}), {} touched in total",
+        old.nodes.len(),
+        new.nodes.len(),
+        d.nodes_added.len(),
+        d.nodes_removed.len(),
+        d.nodes_touched()
+    );
+    let _ = writeln!(
+        s,
+        "- stats changed on {} nodes, renamed {}, moved {}, flags/ascendancy changed {}",
+        d.stats_changed.len(),
+        d.renamed.len(),
+        d.moved.len(),
+        d.flags_changed.len()
+    );
+    let _ = writeln!(
+        s,
+        "- groups: +{} / -{} / ~{}",
+        d.groups_added.len(),
+        d.groups_removed.len(),
+        d.groups_changed.len()
+    );
     let _ = writeln!(s, "- edges: +{} / -{}", d.edges_added, d.edges_removed);
     list(&mut s, "Added nodes", &d.nodes_added, new, 40);
     list(&mut s, "Removed nodes", &d.nodes_removed, old, 40);

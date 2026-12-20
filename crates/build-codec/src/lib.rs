@@ -37,8 +37,10 @@ pub(crate) mod b64 {
     };
 
     /// Lenient decoder (padding optional) and padded encoder, matching PoB's `+`→`-`, `/`→`_`.
-    const DEC: GeneralPurpose =
-        GeneralPurpose::new(&URL_SAFE, GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent));
+    const DEC: GeneralPurpose = GeneralPurpose::new(
+        &URL_SAFE,
+        GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent),
+    );
     const ENC: GeneralPurpose = GeneralPurpose::new(&URL_SAFE, GeneralPurposeConfig::new());
 
     pub fn decode(s: &str) -> crate::Result<Vec<u8>> {

@@ -20,7 +20,13 @@ pub struct SyntheticParams {
 
 impl Default for SyntheticParams {
     fn default() -> Self {
-        Self { rings: 8, classes: 6, ring_spacing: 1500.0, group_spacing: 1400.0, seed: 0x5eed }
+        Self {
+            rings: 8,
+            classes: 6,
+            ring_spacing: 1500.0,
+            group_spacing: 1400.0,
+            seed: 0x5eed,
+        }
     }
 }
 
@@ -28,7 +34,10 @@ pub struct SyntheticSource(pub SyntheticParams);
 
 impl TreeSource for SyntheticSource {
     fn describe(&self) -> String {
-        format!("synthetic tree ({} rings, seed {:#x})", self.0.rings, self.0.seed)
+        format!(
+            "synthetic tree ({} rings, seed {:#x})",
+            self.0.rings, self.0.seed
+        )
     }
 
     fn load_raw(&self) -> Result<RawTree, LoadError> {
@@ -88,7 +97,12 @@ struct Builder {
 impl Builder {
     fn add_group(&mut self, pos: Pos, orbits: Vec<u32>) -> usize {
         let id = self.groups.len() as u32 + 1;
-        self.groups.push(RawGroup { id, x: pos.x, y: pos.y, orbits });
+        self.groups.push(RawGroup {
+            id,
+            x: pos.x,
+            y: pos.y,
+            orbits,
+        });
         self.members.push(Vec::new());
         self.groups.len() - 1
     }
@@ -98,17 +112,29 @@ impl Builder {
         let (name, stats) = if flags.is_class_start() {
             ("Class Start".to_owned(), vec![])
         } else if flags.keystone {
-            (format!("Keystone {id}"), vec!["Your hits can't be evaded\nYou have no critical hits".to_owned()])
+            (
+                format!("Keystone {id}"),
+                vec!["Your hits can't be evaded\nYou have no critical hits".to_owned()],
+            )
         } else if flags.jewel_socket {
             ("Jewel Socket".to_owned(), vec![])
         } else if flags.notable {
             let s = self.rng.pick(NOTABLE_STATS);
-            (format!("Notable {id}"), s.lines().map(str::to_owned).collect())
+            (
+                format!("Notable {id}"),
+                s.lines().map(str::to_owned).collect(),
+            )
         } else if flags.attribute {
-            ("Attribute".to_owned(), vec!["+5 to any Attribute".to_owned()])
+            (
+                "Attribute".to_owned(),
+                vec!["+5 to any Attribute".to_owned()],
+            )
         } else {
             let s = self.rng.pick(SMALL_STATS);
-            (s.split(" to ").last().unwrap_or(s).to_owned(), vec![s.to_owned()])
+            (
+                s.split(" to ").last().unwrap_or(s).to_owned(),
+                vec![s.to_owned()],
+            )
         };
         self.nodes.push(RawNode {
             id,
@@ -138,14 +164,23 @@ impl Builder {
         let rn = &self.nodes[n];
         // group ids are assigned as index + 1
         let g = &self.groups[rn.group.expect("synthetic nodes always have a group") as usize - 1];
-        node_position(&self.constants, Pos::new(g.x, g.y), rn.orbit, rn.orbit_index)
+        node_position(
+            &self.constants,
+            Pos::new(g.x, g.y),
+            rn.orbit,
+            rn.orbit_index,
+        )
     }
 
     /// Node of `group` closest to `target`.
     fn closest_in(&self, group: usize, target: Pos, positions: &[Pos]) -> usize {
         *self.members[group]
             .iter()
-            .min_by(|&&a, &&b| positions[a].dist(target).total_cmp(&positions[b].dist(target)))
+            .min_by(|&&a, &&b| {
+                positions[a]
+                    .dist(target)
+                    .total_cmp(&positions[b].dist(target))
+            })
             .expect("groups are never empty")
     }
 
@@ -156,7 +191,15 @@ impl Builder {
             .map(|j| {
                 let idx = ((j * slots) as f32 / count as f32).round() as u32 % slots;
                 let attribute = self.rng.f() < 0.2;
-                self.add_node(group, orbit, idx, NodeFlags { attribute, ..Default::default() })
+                self.add_node(
+                    group,
+                    orbit,
+                    idx,
+                    NodeFlags {
+                        attribute,
+                        ..Default::default()
+                    },
+                )
             })
             .collect();
         for w in ids.windows(2) {
@@ -183,7 +226,15 @@ pub fn generate(p: &SyntheticParams) -> RawTree {
     for c in 0..p.classes {
         let a = TAU * c as f32 / p.classes as f32;
         let g = b.add_group(polar(p.ring_spacing, a), vec![0]);
-        b.add_node(g, 0, 0, NodeFlags { class_start: vec![c], ..Default::default() });
+        b.add_node(
+            g,
+            0,
+            0,
+            NodeFlags {
+                class_start: vec![c],
+                ..Default::default()
+            },
+        );
         rings[0].push(g);
     }
 
@@ -210,7 +261,15 @@ pub fn generate(p: &SyntheticParams) -> RawTree {
                 g
             } else if roll < 0.45 {
                 let g = b.add_group(pos, vec![0, 2]);
-                let center = b.add_node(g, 0, 0, NodeFlags { notable: true, ..Default::default() });
+                let center = b.add_node(
+                    g,
+                    0,
+                    0,
+                    NodeFlags {
+                        notable: true,
+                        ..Default::default()
+                    },
+                );
                 let closed = b.rng.f() < 0.5;
                 let ring_nodes = b.ring(g, 2, 8, closed);
                 b.connect(center, ring_nodes[0]);
@@ -305,7 +364,10 @@ mod tests {
 
     #[test]
     fn deterministic() {
-        let p = SyntheticParams { rings: 3, ..Default::default() };
+        let p = SyntheticParams {
+            rings: 3,
+            ..Default::default()
+        };
         assert_eq!(generate(&p), generate(&p));
     }
 }

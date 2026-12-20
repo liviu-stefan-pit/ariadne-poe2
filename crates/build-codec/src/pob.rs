@@ -38,7 +38,11 @@ pub struct PobSpec {
 
 impl PobSpec {
     pub fn allocation(&self) -> Allocation {
-        Allocation { global: self.nodes.clone(), weapon_sets: self.weapon_sets.clone(), attributes: self.attributes.clone() }
+        Allocation {
+            global: self.nodes.clone(),
+            weapon_sets: self.weapon_sets.clone(),
+            attributes: self.attributes.clone(),
+        }
     }
 
     /// Serialise as a `<Spec>` element (for building a fresh PoB XML; existing XML is never rewritten).
@@ -53,7 +57,12 @@ impl PobSpec {
             self.secondary_ascend_class_id,
             list(&self.nodes)
         );
-        for (i, w) in self.weapon_sets.iter().enumerate().filter(|(_, w)| !w.is_empty()) {
+        for (i, w) in self
+            .weapon_sets
+            .iter()
+            .enumerate()
+            .filter(|(_, w)| !w.is_empty())
+        {
             s += &format!("<WeaponSet{} nodes=\"{}\"/>", i + 1, list(w));
         }
         let a = &self.attributes;
@@ -70,7 +79,9 @@ impl PobSpec {
 }
 
 fn esc(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('"', "&quot;")
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -99,11 +110,17 @@ impl PobBuild {
             .flat_map(|t| t.children().filter(|n| n.has_tag_name("Spec")))
             .map(|s| parse_spec(&s))
             .collect::<Result<Vec<_>>>()?;
-        Ok(PobBuild { xml, specs, active_spec })
+        Ok(PobBuild {
+            xml,
+            specs,
+            active_spec,
+        })
     }
 
     pub fn active(&self) -> Option<&PobSpec> {
-        self.specs.get(self.active_spec).or_else(|| self.specs.first())
+        self.specs
+            .get(self.active_spec)
+            .or_else(|| self.specs.first())
     }
 
     /// Re-encode the original XML (lossless).
@@ -117,7 +134,11 @@ impl PobBuild {
             "<PathOfBuilding2><Build level=\"1\"/><Tree activeSpec=\"1\">{}</Tree></PathOfBuilding2>",
             spec.to_xml()
         );
-        PobBuild { xml, specs: vec![spec], active_spec: 0 }
+        PobBuild {
+            xml,
+            specs: vec![spec],
+            active_spec: 0,
+        }
     }
 }
 
@@ -126,7 +147,10 @@ fn ids(s: Option<&str>) -> Result<Vec<NodeHash>> {
         .split(',')
         .map(str::trim)
         .filter(|p| !p.is_empty())
-        .map(|p| p.parse().map_err(|_| Error::Format(format!("bad node id '{p}'"))))
+        .map(|p| {
+            p.parse()
+                .map_err(|_| Error::Format(format!("bad node id '{p}'")))
+        })
         .collect()
 }
 
@@ -155,7 +179,11 @@ fn parse_spec(s: &roxmltree::Node) -> Result<PobSpec> {
                 }
             }
             t => {
-                if let Some(i) = t.strip_prefix("WeaponSet").and_then(|n| n.parse::<usize>().ok()).filter(|i| (1..=3).contains(i)) {
+                if let Some(i) = t
+                    .strip_prefix("WeaponSet")
+                    .and_then(|n| n.parse::<usize>().ok())
+                    .filter(|i| (1..=3).contains(i))
+                {
                     spec.weapon_sets[i - 1] = ids(c.attribute("nodes"))?;
                 }
             }

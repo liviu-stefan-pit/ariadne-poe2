@@ -85,7 +85,12 @@ pub struct Focus {
 
 impl Focus {
     pub fn new(tree: &PassiveTree) -> Self {
-        let by_id: HashMap<u32, usize> = tree.groups.iter().enumerate().map(|(i, g)| (g.id, i)).collect();
+        let by_id: HashMap<u32, usize> = tree
+            .groups
+            .iter()
+            .enumerate()
+            .map(|(i, g)| (g.id, i))
+            .collect();
         let n = tree.nodes.len();
         Self {
             hidden: vec![false; n],
@@ -93,10 +98,18 @@ impl Focus {
             tags: 0,
             hide_by_tag: false,
             fade_search: true,
-            group_of: tree.nodes.iter().map(|nd| by_id.get(&nd.group).copied().unwrap_or(usize::MAX)).collect(),
+            group_of: tree
+                .nodes
+                .iter()
+                .map(|nd| by_id.get(&nd.group).copied().unwrap_or(usize::MAX))
+                .collect(),
             groups: tree.groups.iter().map(|g| g.nodes.clone()).collect(),
             matched: vec![false; n],
-            look: Look { nodes: vec![0; n], edges: vec![0; tree.edges.len()], rings: Vec::new() },
+            look: Look {
+                nodes: vec![0; n],
+                edges: vec![0; tree.edges.len()],
+                rings: Vec::new(),
+            },
             dirty: true,
             search_version: u64::MAX,
             rules: Vec::new(),
@@ -106,7 +119,9 @@ impl Focus {
                 .iter()
                 .map(|nd| match nd.kind() {
                     NodeKind::Normal | NodeKind::Attribute | NodeKind::AscendancyNormal => SMALL,
-                    NodeKind::Notable | NodeKind::AscendancyNotable | NodeKind::JewelSocket => NOTABLE,
+                    NodeKind::Notable | NodeKind::AscendancyNotable | NodeKind::JewelSocket => {
+                        NOTABLE
+                    }
                     NodeKind::Keystone => KEYSTONE,
                     _ => 0,
                 })
@@ -123,7 +138,11 @@ impl Focus {
     pub fn toggle_hidden(&mut self, n: NodeIdx, whole_group: bool) {
         let target = !self.hidden[n as usize];
         let g = self.group_of[n as usize];
-        let members: &[NodeIdx] = if whole_group && g != usize::MAX { &self.groups[g] } else { std::slice::from_ref(&n) };
+        let members: &[NodeIdx] = if whole_group && g != usize::MAX {
+            &self.groups[g]
+        } else {
+            std::slice::from_ref(&n)
+        };
         for &m in members {
             if self.hidden[m as usize] != target {
                 self.hidden[m as usize] = target;
@@ -174,13 +193,16 @@ impl Focus {
             self.look.nodes[i] = f;
         }
         for (e, out) in tree.edges.iter().zip(&mut self.look.edges) {
-            *out = (self.look.nodes[e.a as usize] | self.look.nodes[e.b as usize]) & (FADED | HIDDEN);
+            *out =
+                (self.look.nodes[e.a as usize] | self.look.nodes[e.b as usize]) & (FADED | HIDDEN);
         }
     }
 
     /// Re-evaluate one rule against all nodes (only when its text or scope changed).
     fn eval_rule(&mut self, i: usize, index: &SearchIndex) {
-        let Self { rules, kind_bit, .. } = self;
+        let Self {
+            rules, kind_bit, ..
+        } = self;
         let rule = &mut rules[i];
         rule.hits = match &rule.expr {
             Ok(e) => (0..kind_bit.len())
@@ -216,8 +238,16 @@ impl Focus {
         Preset {
             name: name.to_owned(),
             rules: self.rules.iter().map(RuleSpec::from_rule).collect(),
-            hidden: (0..self.hidden.len()).filter(|&i| self.hidden[i]).map(|i| tree.nodes[i].id).collect(),
-            tags: TAGS.iter().enumerate().filter(|(i, _)| self.tags & (1 << i) != 0).map(|(_, t)| t.0.to_owned()).collect(),
+            hidden: (0..self.hidden.len())
+                .filter(|&i| self.hidden[i])
+                .map(|i| tree.nodes[i].id)
+                .collect(),
+            tags: TAGS
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| self.tags & (1 << i) != 0)
+                .map(|(_, t)| t.0.to_owned())
+                .collect(),
             hide_by_tag: self.hide_by_tag,
         }
     }
@@ -236,12 +266,21 @@ impl Focus {
             }
         }
         self.hidden_count = self.hidden.iter().filter(|h| **h).count();
-        self.tags = TAGS.iter().enumerate().filter(|(_, t)| p.tags.iter().any(|n| n == t.0)).fold(0, |m, (i, _)| m | 1 << i);
+        self.tags = TAGS
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| p.tags.iter().any(|n| n == t.0))
+            .fold(0, |m, (i, _)| m | 1 << i);
         self.hide_by_tag = p.hide_by_tag;
         self.message = if missing.is_empty() {
             format!("Loaded \"{}\"", p.name)
         } else {
-            format!("Loaded \"{}\"; {} hidden node(s) no longer exist: {:?}", p.name, missing.len(), missing)
+            format!(
+                "Loaded \"{}\"; {} hidden node(s) no longer exist: {:?}",
+                p.name,
+                missing.len(),
+                missing
+            )
         };
         self.rebuild_rule_flags(index);
     }
@@ -362,8 +401,14 @@ impl Focus {
     /// Focus-mode controls for the toolbar.
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         let mut changed = false;
-        changed |= ui.checkbox(&mut self.fade_search, "Fade non-matches").changed();
-        let label = if self.tags == 0 { "Themes".to_owned() } else { format!("Themes ({})", self.tags.count_ones()) };
+        changed |= ui
+            .checkbox(&mut self.fade_search, "Fade non-matches")
+            .changed();
+        let label = if self.tags == 0 {
+            "Themes".to_owned()
+        } else {
+            format!("Themes ({})", self.tags.count_ones())
+        };
         ui.menu_button(label, |ui| {
             for (i, (name, _)) in TAGS.iter().enumerate() {
                 let mut on = self.tags & (1 << i) != 0;
@@ -373,7 +418,9 @@ impl Focus {
                 }
             }
             ui.separator();
-            changed |= ui.checkbox(&mut self.hide_by_tag, "Hide instead of fade").changed();
+            changed |= ui
+                .checkbox(&mut self.hide_by_tag, "Hide instead of fade")
+                .changed();
             if ui.button("Clear themes").clicked() {
                 self.tags = 0;
                 changed = true;
@@ -381,10 +428,17 @@ impl Focus {
         });
         ui.toggle_value(&mut self.panel_open, "Filters");
         let hidden = format!("Unhide all ({})", self.hidden_count);
-        if ui.add_enabled(self.hidden_count > 0, egui::Button::new(hidden)).clicked() {
+        if ui
+            .add_enabled(self.hidden_count > 0, egui::Button::new(hidden))
+            .clicked()
+        {
             self.clear_hidden();
         }
-        ui.label(egui::RichText::new("Alt+click hides a node, Alt+Shift+click its group").weak().small());
+        ui.label(
+            egui::RichText::new("Alt+click hides a node, Alt+Shift+click its group")
+                .weak()
+                .small(),
+        );
         self.dirty |= changed;
     }
 }
@@ -393,7 +447,10 @@ impl Focus {
 fn list_saved() -> Vec<String> {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        presets::files::list().into_iter().map(|p| p.to_string_lossy().into_owned()).collect()
+        presets::files::list()
+            .into_iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect()
     }
     #[cfg(target_arch = "wasm32")]
     {

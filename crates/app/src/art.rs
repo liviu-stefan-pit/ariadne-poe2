@@ -51,7 +51,12 @@ pub struct Art {
 
 impl Art {
     pub fn empty() -> Self {
-        Self { atlases: HashMap::new(), rx: None, pending: 0, errors: Vec::new() }
+        Self {
+            atlases: HashMap::new(),
+            rx: None,
+            pending: 0,
+            errors: Vec::new(),
+        }
     }
 
     /// Start decoding every atlas in `dir` in the background.
@@ -66,19 +71,29 @@ impl Art {
                 let p = e.path();
                 (p.extension()? == "webp").then(|| p.file_stem()?.to_str().map(str::to_owned))?
             })
-            .filter(|n| WANTED.iter().any(|w| n == w || n.starts_with("background-")))
+            .filter(|n| {
+                WANTED
+                    .iter()
+                    .any(|w| n == w || n.starts_with("background-"))
+            })
             .collect();
         names.sort();
         let pending = names.len();
         for name in names {
-            let (tx, ctx, dir): (Sender<_>, Context, PathBuf) = (tx.clone(), ctx.clone(), dir.to_owned());
+            let (tx, ctx, dir): (Sender<_>, Context, PathBuf) =
+                (tx.clone(), ctx.clone(), dir.to_owned());
             std::thread::spawn(move || {
                 let result = decode_atlas(&dir, &name).map_err(|e| format!("{name}: {e}"));
                 let _ = tx.send(result);
                 ctx.request_repaint();
             });
         }
-        Self { atlases: HashMap::new(), rx: Some(rx), pending, errors: Vec::new() }
+        Self {
+            atlases: HashMap::new(),
+            rx: Some(rx),
+            pending,
+            errors: Vec::new(),
+        }
     }
 
     /// TODO(web): fetch the atlases over HTTP and decode them in the browser.
@@ -108,7 +123,13 @@ impl Art {
                         .enumerate()
                         .map(|(i, img)| ctx.load_texture(format!("{}#{i}", d.name), img, opts))
                         .collect();
-                    self.atlases.insert(d.name, Atlas { levels, frames: d.frames });
+                    self.atlases.insert(
+                        d.name,
+                        Atlas {
+                            levels,
+                            frames: d.frames,
+                        },
+                    );
                 }
                 Err(e) => self.errors.push(e),
             }
@@ -131,7 +152,11 @@ impl Art {
     pub fn sprite(&self, atlas: &str, key: &str, zoom: f32) -> Option<Sprite> {
         let a = self.atlases.get(atlas)?;
         let &(uv, px) = a.frames.get(key)?;
-        Some(Sprite { tex: level_for(&a.levels, zoom).id(), uv, size: px * WORLD_PER_PX })
+        Some(Sprite {
+            tex: level_for(&a.levels, zoom).id(),
+            uv,
+            size: px * WORLD_PER_PX,
+        })
     }
 
     /// Zoom-independent part of a sprite: UV rect and size in tree units.
@@ -150,7 +175,11 @@ impl Art {
 fn level_for(levels: &[TextureHandle], zoom: f32) -> &TextureHandle {
     // screen pixels per atlas pixel at level 0 (ignoring any load-time halving)
     let px = zoom * WORLD_PER_PX;
-    let level = if px >= 0.75 { 0 } else { (-(px / 0.75).log2()).ceil() as usize };
+    let level = if px >= 0.75 {
+        0
+    } else {
+        (-(px / 0.75).log2()).ceil() as usize
+    };
     &levels[level.min(levels.len() - 1)]
 }
 
@@ -170,10 +199,13 @@ const WANTED: &[&str] = &[
 fn decode_atlas(dir: &Path, name: &str) -> Result<Decoded, String> {
     use serde_json::Value;
 
-    let json: Value = serde_json::from_slice(&std::fs::read(dir.join(format!("{name}.json"))).map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())?;
+    let json: Value = serde_json::from_slice(
+        &std::fs::read(dir.join(format!("{name}.json"))).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
     let bytes = std::fs::read(dir.join(format!("{name}.webp"))).map_err(|e| e.to_string())?;
-    let mut dec = image_webp::WebPDecoder::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
+    let mut dec =
+        image_webp::WebPDecoder::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
     let (w, h) = dec.dimensions();
     let (w, h) = (w as usize, h as usize);
     let mut buf = vec![0u8; dec.output_buffer_size().ok_or("image too large")?];
@@ -186,9 +218,16 @@ fn decode_atlas(dir: &Path, name: &str) -> Result<Decoded, String> {
         .iter()
         .filter_map(|(k, v)| {
             let f = &v["frame"];
-            let (x, y, fw, fh) =
-                (f["x"].as_f64()? as f32, f["y"].as_f64()? as f32, f["w"].as_f64()? as f32, f["h"].as_f64()? as f32);
-            let uv = Rect::from_min_max(pos2(x / w as f32, y / h as f32), pos2((x + fw) / w as f32, (y + fh) / h as f32));
+            let (x, y, fw, fh) = (
+                f["x"].as_f64()? as f32,
+                f["y"].as_f64()? as f32,
+                f["w"].as_f64()? as f32,
+                f["h"].as_f64()? as f32,
+            );
+            let uv = Rect::from_min_max(
+                pos2(x / w as f32, y / h as f32),
+                pos2((x + fw) / w as f32, (y + fh) / h as f32),
+            );
             Some((k.clone(), (uv, vec2(fw, fh))))
         })
         .collect();
@@ -207,13 +246,20 @@ fn decode_atlas(dir: &Path, name: &str) -> Result<Decoded, String> {
         }
         levels.push(ColorImage::from_rgba_premultiplied([img.1, img.2], &img.0));
     }
-    Ok(Decoded { name: name.to_owned(), levels, frames, repeat: name == "background" })
+    Ok(Decoded {
+        name: name.to_owned(),
+        levels,
+        frames,
+        repeat: name == "background",
+    })
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn premultiplied_rgba(buf: &[u8], has_alpha: bool) -> Vec<u8> {
     if has_alpha {
-        buf.as_chunks::<4>().0.iter()
+        buf.as_chunks::<4>()
+            .0
+            .iter()
             .flat_map(|p| {
                 let a = p[3] as u16;
                 let m = |c: u8| ((c as u16 * a + 127) / 255) as u8;
@@ -221,7 +267,11 @@ fn premultiplied_rgba(buf: &[u8], has_alpha: bool) -> Vec<u8> {
             })
             .collect()
     } else {
-        buf.as_chunks::<3>().0.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect()
+        buf.as_chunks::<3>()
+            .0
+            .iter()
+            .flat_map(|p| [p[0], p[1], p[2], 255])
+            .collect()
     }
 }
 

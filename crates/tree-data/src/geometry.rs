@@ -27,18 +27,30 @@ pub fn orbit_angle(constants: &Constants, orbit: u32, index: u32) -> f32 {
     if let Some(table) = constants.orbit_angles.get(o).filter(|t| !t.is_empty()) {
         return table[index as usize % table.len()];
     }
-    let slots = constants.skills_per_orbit.get(o).copied().unwrap_or(1).max(1);
+    let slots = constants
+        .skills_per_orbit
+        .get(o)
+        .copied()
+        .unwrap_or(1)
+        .max(1);
     TAU * (index % slots) as f32 / slots as f32
 }
 
 /// Radius of `orbit`, 0 if unknown.
 pub fn orbit_radius(constants: &Constants, orbit: u32) -> f32 {
-    constants.orbit_radii.get(orbit as usize).copied().unwrap_or(0.0)
+    constants
+        .orbit_radii
+        .get(orbit as usize)
+        .copied()
+        .unwrap_or(0.0)
 }
 
 /// Point on a circle around `center` at PoE angle `angle`.
 pub fn point_on_circle(center: Pos, radius: f32, angle: f32) -> Pos {
-    Pos::new(center.x + radius * angle.sin(), center.y - radius * angle.cos())
+    Pos::new(
+        center.x + radius * angle.sin(),
+        center.y - radius * angle.cos(),
+    )
 }
 
 /// Inverse of [`point_on_circle`]: PoE angle of `p` seen from `center`.
@@ -48,7 +60,11 @@ pub fn angle_of(center: Pos, p: Pos) -> f32 {
 
 /// World position of a node from its group position, orbit and slot.
 pub fn node_position(constants: &Constants, group: Pos, orbit: u32, index: u32) -> Pos {
-    point_on_circle(group, orbit_radius(constants, orbit), orbit_angle(constants, orbit, index))
+    point_on_circle(
+        group,
+        orbit_radius(constants, orbit),
+        orbit_angle(constants, orbit, index),
+    )
 }
 
 /// Signed shortest angular difference `to - from`, in `(-PI, PI]`.
@@ -66,7 +82,12 @@ pub enum EdgeShape {
     Line,
     /// Arc around `center` starting at PoE angle `start` and sweeping `sweep`
     /// radians (positive = clockwise on screen).
-    Arc { center: Pos, radius: f32, start: f32, sweep: f32 },
+    Arc {
+        center: Pos,
+        radius: f32,
+        start: f32,
+        sweep: f32,
+    },
 }
 
 impl EdgeShape {
@@ -74,7 +95,12 @@ impl EdgeShape {
     pub fn arc_on_circle(center: Pos, radius: f32, a: Pos, b: Pos) -> Self {
         let start = angle_of(center, a);
         let sweep = shortest_sweep(start, angle_of(center, b));
-        EdgeShape::Arc { center, radius, start, sweep }
+        EdgeShape::Arc {
+            center,
+            radius,
+            start,
+            sweep,
+        }
     }
 
     /// Arc of a given radius through `a` and `b`; `side` (+1/-1) picks which
@@ -157,7 +183,12 @@ mod tests {
         let a = Pos::new(0.0, 0.0);
         let b = Pos::new(100.0, 0.0);
         match EdgeShape::arc_through(a, b, 80.0, 1.0) {
-            EdgeShape::Arc { center, radius, start, sweep } => {
+            EdgeShape::Arc {
+                center,
+                radius,
+                start,
+                sweep,
+            } => {
                 assert!(close(center.dist(a), 80.0) && close(center.dist(b), 80.0));
                 let end = point_on_circle(center, radius, start + sweep);
                 assert!(close(end.x, b.x) && close(end.y, b.y));

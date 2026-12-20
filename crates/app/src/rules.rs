@@ -102,7 +102,11 @@ impl Parser {
             self.pos += 1;
             parts.push(self.and()?);
         }
-        Ok(if parts.len() == 1 { parts.remove(0) } else { Expr::Or(parts) })
+        Ok(if parts.len() == 1 {
+            parts.remove(0)
+        } else {
+            Expr::Or(parts)
+        })
     }
 
     fn and(&mut self) -> Result<Expr, String> {
@@ -115,7 +119,11 @@ impl Parser {
             }
             parts.push(self.unary()?);
         }
-        Ok(if parts.len() == 1 { parts.remove(0) } else { Expr::And(parts) })
+        Ok(if parts.len() == 1 {
+            parts.remove(0)
+        } else {
+            Expr::And(parts)
+        })
     }
 
     fn unary(&mut self) -> Result<Expr, String> {
@@ -176,7 +184,14 @@ pub struct Rule {
 
 impl Rule {
     pub fn new(text: &str, enabled: bool, fade: bool, scope: u8) -> Self {
-        Self { text: text.to_owned(), enabled, fade, scope, expr: parse(text), hits: 0 }
+        Self {
+            text: text.to_owned(),
+            enabled,
+            fade,
+            scope,
+            expr: parse(text),
+            hits: 0,
+        }
     }
 }
 
@@ -201,13 +216,22 @@ impl RuleSpec {
     pub fn from_rule(r: &Rule) -> Self {
         let mut scope = Vec::new();
         if r.scope != ALL_KINDS {
-            for (bit, name) in [(SMALL, "small"), (NOTABLE, "notable"), (KEYSTONE, "keystone")] {
+            for (bit, name) in [
+                (SMALL, "small"),
+                (NOTABLE, "notable"),
+                (KEYSTONE, "keystone"),
+            ] {
                 if r.scope & bit != 0 {
                     scope.push(name.to_owned());
                 }
             }
         }
-        Self { text: r.text.clone(), enabled: r.enabled, fade: r.fade, scope }
+        Self {
+            text: r.text.clone(),
+            enabled: r.enabled,
+            fade: r.fade,
+            scope,
+        }
     }
 
     pub fn to_rule(&self) -> Rule {

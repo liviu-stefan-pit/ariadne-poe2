@@ -36,7 +36,9 @@ mod native {
     use std::path::PathBuf;
 
     use super::*;
-    use tree_data::{GggExportSource, JsonFileSource, SyntheticParams, SyntheticSource, TreeSource};
+    use tree_data::{
+        GggExportSource, JsonFileSource, SyntheticParams, SyntheticSource, TreeSource,
+    };
 
     struct Args {
         data: Option<PathBuf>,
@@ -47,8 +49,13 @@ mod native {
     }
 
     fn parse_args() -> Result<Args, String> {
-        let mut args =
-            Args { data: None, tree: None, dump: None, synthetic: false, params: SyntheticParams::default() };
+        let mut args = Args {
+            data: None,
+            tree: None,
+            dump: None,
+            synthetic: false,
+            params: SyntheticParams::default(),
+        };
         let mut it = std::env::args().skip(1);
         while let Some(a) = it.next() {
             let mut value = || it.next().ok_or(format!("{a} needs a value"));
@@ -61,7 +68,9 @@ mod native {
                     args.synthetic = true;
                     args.params.rings = value()?.parse().map_err(|e| format!("--rings: {e}"))?;
                 }
-                "--seed" => args.params.seed = value()?.parse().map_err(|e| format!("--seed: {e}"))?,
+                "--seed" => {
+                    args.params.seed = value()?.parse().map_err(|e| format!("--seed: {e}"))?
+                }
                 "-h" | "--help" => {
                     println!(
                         "usage: poe2-planner [--data <export dir>] [--tree <file.json>] \
@@ -84,15 +93,22 @@ mod native {
             println!("wrote {} nodes to {}", raw.nodes.len(), out.display());
             return Ok(());
         }
-        let data_dir = args.data.clone().unwrap_or_else(|| PathBuf::from(DEFAULT_DATA_DIR));
-        let (source, assets): (Box<dyn TreeSource>, Option<PathBuf>) = if let Some(path) = args.tree {
+        let data_dir = args
+            .data
+            .clone()
+            .unwrap_or_else(|| PathBuf::from(DEFAULT_DATA_DIR));
+        let (source, assets): (Box<dyn TreeSource>, Option<PathBuf>) = if let Some(path) = args.tree
+        {
             (Box::new(JsonFileSource { path }), None)
         } else if !args.synthetic && data_dir.join("data.json").exists() {
             let assets = data_dir.join("assets");
             (Box::new(GggExportSource { dir: data_dir }), Some(assets))
         } else {
             if !args.synthetic {
-                eprintln!("{} not found; using a synthetic tree", data_dir.join("data.json").display());
+                eprintln!(
+                    "{} not found; using a synthetic tree",
+                    data_dir.join("data.json").display()
+                );
             }
             (Box::new(SyntheticSource(args.params)), None)
         };
@@ -149,7 +165,14 @@ fn main() {
             .start(
                 canvas,
                 eframe::WebOptions::default(),
-                Box::new(move |_cc| Ok(Box::new(PlannerApp::new(tree, Art::empty(), "synthetic tree".into(), 0.0)))),
+                Box::new(move |_cc| {
+                    Ok(Box::new(PlannerApp::new(
+                        tree,
+                        Art::empty(),
+                        "synthetic tree".into(),
+                        0.0,
+                    )))
+                }),
             )
             .await;
         if let Err(e) = result {
@@ -190,8 +213,21 @@ impl PlannerApp {
         let mut classes: Vec<(u32, String)> = tree
             .class_starts()
             .into_iter()
-            .filter(|&(c, _)| !has_asc || tree.classes.get(c as usize).is_some_and(|d| !d.ascendancies.is_empty()))
-            .map(|(c, _)| (c, tree.classes.get(c as usize).map_or(format!("Class {c}"), |d| d.name.clone())))
+            .filter(|&(c, _)| {
+                !has_asc
+                    || tree
+                        .classes
+                        .get(c as usize)
+                        .is_some_and(|d| !d.ascendancies.is_empty())
+            })
+            .map(|(c, _)| {
+                (
+                    c,
+                    tree.classes
+                        .get(c as usize)
+                        .map_or(format!("Class {c}"), |d| d.name.clone()),
+                )
+            })
             .collect();
         classes.dedup();
         let class = classes.first().map_or(0, |c| c.0);
@@ -275,7 +311,11 @@ impl PlannerApp {
     fn fps(&mut self) -> f32 {
         let now = Instant::now();
         self.frames.push_back(now);
-        while self.frames.front().is_some_and(|t| now.duration_since(*t).as_secs_f32() > 1.0) {
+        while self
+            .frames
+            .front()
+            .is_some_and(|t| now.duration_since(*t).as_secs_f32() > 1.0)
+        {
             self.frames.pop_front();
         }
         self.frames.len() as f32
@@ -283,15 +323,21 @@ impl PlannerApp {
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            let current = self.classes.iter().find(|(c, _)| *c == self.class).map_or("-".into(), |(_, n)| n.clone());
+            let current = self
+                .classes
+                .iter()
+                .find(|(c, _)| *c == self.class)
+                .map_or("-".into(), |(_, n)| n.clone());
             let mut pick = None;
-            egui::ComboBox::from_id_salt("class").selected_text(current).show_ui(ui, |ui| {
-                for (c, name) in &self.classes {
-                    if ui.selectable_label(*c == self.class, name).clicked() {
-                        pick = Some(*c);
+            egui::ComboBox::from_id_salt("class")
+                .selected_text(current)
+                .show_ui(ui, |ui| {
+                    for (c, name) in &self.classes {
+                        if ui.selectable_label(*c == self.class, name).clicked() {
+                            pick = Some(*c);
+                        }
                     }
-                }
-            });
+                });
             if let Some(c) = pick {
                 self.set_class(c);
             }
@@ -303,7 +349,9 @@ impl PlannerApp {
                 .map(|c| {
                     c.ascendancies
                         .iter()
-                        .filter(|a| !a.name.is_empty() && self.tree.ascendancy_start(&a.id).is_some())
+                        .filter(|a| {
+                            !a.name.is_empty() && self.tree.ascendancy_start(&a.id).is_some()
+                        })
                         .map(|a| (a.id.clone(), a.name.clone()))
                         .collect()
                 })
@@ -315,16 +363,24 @@ impl PlannerApp {
                     .find(|(id, _)| Some(id) == current.as_ref())
                     .map_or("No ascendancy".to_owned(), |(_, n)| n.clone());
                 let mut pick: Option<Option<String>> = None;
-                egui::ComboBox::from_id_salt("ascendancy").selected_text(label).show_ui(ui, |ui| {
-                    if ui.selectable_label(current.is_none(), "No ascendancy").clicked() {
-                        pick = Some(None);
-                    }
-                    for (id, name) in &ascendancies {
-                        if ui.selectable_label(current.as_ref() == Some(id), name).clicked() {
-                            pick = Some(Some(id.clone()));
+                egui::ComboBox::from_id_salt("ascendancy")
+                    .selected_text(label)
+                    .show_ui(ui, |ui| {
+                        if ui
+                            .selectable_label(current.is_none(), "No ascendancy")
+                            .clicked()
+                        {
+                            pick = Some(None);
                         }
-                    }
-                });
+                        for (id, name) in &ascendancies {
+                            if ui
+                                .selectable_label(current.as_ref() == Some(id), name)
+                                .clicked()
+                            {
+                                pick = Some(Some(id.clone()));
+                            }
+                        }
+                    });
                 if let Some(p) = pick {
                     self.set_ascendancy(p);
                 }
@@ -350,7 +406,11 @@ impl PlannerApp {
             ui.separator();
             ui.label(RichText::new(&self.status).color(Color32::LIGHT_RED));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let loading = if self.art.is_loading() { " · loading art…" } else { "" };
+                let loading = if self.art.is_loading() {
+                    " · loading art…"
+                } else {
+                    ""
+                };
                 ui.label(
                     RichText::new(format!(
                         "{} · {} nodes · {} edges · built in {:.0} ms{loading}",
@@ -366,7 +426,9 @@ impl PlannerApp {
     }
 
     fn tooltip(&self, ctx: &egui::Context, n: NodeIdx) {
-        let Some(pointer) = ctx.pointer_hover_pos() else { return };
+        let Some(pointer) = ctx.pointer_hover_pos() else {
+            return;
+        };
         let node = self.tree.node(n);
         egui::Area::new(egui::Id::unique("node_tooltip"))
             .order(egui::Order::Tooltip)
@@ -387,7 +449,12 @@ impl PlannerApp {
                         NodeKind::AscendancyNormal => "Ascendancy Passive",
                         NodeKind::AscendancyNotable => "Ascendancy Notable",
                     };
-                    ui.label(RichText::new(&node.name).strong().size(16.0).color(Color32::from_rgb(232, 210, 150)));
+                    ui.label(
+                        RichText::new(&node.name)
+                            .strong()
+                            .size(16.0)
+                            .color(Color32::from_rgb(232, 210, 150)),
+                    );
                     ui.label(RichText::new(kind).weak());
                     for s in &node.stats {
                         ui.label(RichText::new(s).color(Color32::from_rgb(140, 160, 230)));
@@ -395,7 +462,11 @@ impl PlannerApp {
                     ui.separator();
                     let hint = if self.alloc.is_allocated(n) {
                         let k = self.marked.len();
-                        if k == 0 { "Start node".to_owned() } else { format!("Right-click: refund {k} point(s)") }
+                        if k == 0 {
+                            "Start node".to_owned()
+                        } else {
+                            format!("Right-click: refund {k} point(s)")
+                        }
                     } else if self.marked.is_empty() {
                         "Unreachable".to_owned()
                     } else {
@@ -403,9 +474,12 @@ impl PlannerApp {
                     };
                     ui.label(RichText::new(hint).small().weak());
                     ui.label(
-                        RichText::new(format!("id {} · group {} · orbit {}:{}", node.id, node.group, node.orbit, node.orbit_index))
-                            .small()
-                            .weak(),
+                        RichText::new(format!(
+                            "id {} · group {} · orbit {}:{}",
+                            node.id, node.group, node.orbit, node.orbit_index
+                        ))
+                        .small()
+                        .weak(),
                     );
                 });
             });
@@ -419,24 +493,46 @@ fn backdrops(tree: &PassiveTree, class: u32) -> Vec<Backdrop> {
     let mut out = Vec::new();
     let starts = tree.class_starts();
     if !starts.is_empty() {
-        let (sx, sy) = starts.iter().fold((0.0, 0.0), |(x, y), &(_, n)| (x + tree.node(n).pos.x, y + tree.node(n).pos.y));
+        let (sx, sy) = starts.iter().fold((0.0, 0.0), |(x, y), &(_, n)| {
+            (x + tree.node(n).pos.x, y + tree.node(n).pos.y)
+        });
         let k = starts.len() as f32;
         let center = Pos::new(sx / k, sy / k);
         let mut add = |atlas: String, key: String, rotation: f32| {
-            out.push(Backdrop { atlas, key, center, ascendancy: None, rotation });
+            out.push(Backdrop {
+                atlas,
+                key,
+                center,
+                ascendancy: None,
+                rotation,
+            });
         };
         if let Some(c) = tree.classes.get(class as usize) {
-            add(format!("background-{}", c.name.to_lowercase()), format!("class{}:Class0", c.name), 0.0);
+            add(
+                format!("background-{}", c.name.to_lowercase()),
+                format!("class{}:Class0", c.name),
+                0.0,
+            );
         }
-        add("group-background".into(), "startNode:MainCircle".into(), 0.0);
+        add(
+            "group-background".into(),
+            "startNode:MainCircle".into(),
+            0.0,
+        );
         if let Some(start) = tree.class_start(class) {
             let angle = tree_data::geometry::angle_of(center, tree.node(start).pos);
-            add("group-background".into(), "startNode:MainCircleActive".into(), angle);
+            add(
+                "group-background".into(),
+                "startNode:MainCircleActive".into(),
+                angle,
+            );
         }
     }
     for class in &tree.classes {
         for (i, asc) in class.ascendancies.iter().enumerate() {
-            let Some(start) = tree.ascendancy_start(&asc.id) else { continue };
+            let Some(start) = tree.ascendancy_start(&asc.id) else {
+                continue;
+            };
             let p = tree.node(start).pos;
             out.push(Backdrop {
                 atlas: format!("background-{}", class.name.to_lowercase()),
@@ -467,7 +563,8 @@ impl eframe::App for PlannerApp {
             });
         });
         self.focus.side_panel(ui, &self.tree, &self.search_index);
-        self.focus.update(&self.tree, &self.search, &self.search_index);
+        self.focus
+            .update(&self.tree, &self.search, &self.search_index);
 
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
             // The preview reflects the previous frame's hover; it is recomputed
@@ -522,7 +619,10 @@ impl eframe::App for PlannerApp {
         }
         if self.bench.is_some() {
             let cpu = frame.info().cpu_usage.unwrap_or(0.0) * 1000.0;
-            let step = self.bench.as_mut().map(|b| b.tick(cpu, self.view.stats.paint_ms));
+            let step = self
+                .bench
+                .as_mut()
+                .map(|b| b.tick(cpu, self.view.stats.paint_ms));
             match step {
                 Some(bench::Step::Begin { fit, query }) => {
                     if fit {

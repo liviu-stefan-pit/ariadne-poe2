@@ -104,18 +104,33 @@ impl Build {
     }
 
     /// Build the passive list from an allocation. Returns node hashes with no string id in `ids`.
-    pub fn set_passives(&mut self, alloc: &Allocation, ids: &IdMap, scheme: WeaponSetScheme) -> Vec<NodeHash> {
+    pub fn set_passives(
+        &mut self,
+        alloc: &Allocation,
+        ids: &IdMap,
+        scheme: WeaponSetScheme,
+    ) -> Vec<NodeHash> {
         let mut missing = Vec::new();
         let mut out = Vec::new();
         let mut a = alloc.attributes.clone();
         let mut push = |h: NodeHash, set: Option<usize>, out: &mut Vec<BuildPassive>| {
-            let Some(id) = ids.string_id(h) else { return missing.push(h) };
-            let text = ATTR.iter().find(|(_, f)| f(&mut a).contains(&h)).map(|(n, _)| format!("Allocate {n}"));
+            let Some(id) = ids.string_id(h) else {
+                return missing.push(h);
+            };
+            let text = ATTR
+                .iter()
+                .find(|(_, f)| f(&mut a).contains(&h))
+                .map(|(n, _)| format!("Allocate {n}"));
             let weapon_set = set.and_then(|s| scheme.encode(s));
             out.push(if weapon_set.is_none() && text.is_none() {
                 BuildPassive::Id(id.to_owned())
             } else {
-                BuildPassive::Detailed(PassiveDetail { id: id.to_owned(), level_interval: None, weapon_set, additional_text: text })
+                BuildPassive::Detailed(PassiveDetail {
+                    id: id.to_owned(),
+                    level_interval: None,
+                    weapon_set,
+                    additional_text: text,
+                })
             });
         };
         alloc.global.iter().for_each(|&h| push(h, None, &mut out));
@@ -136,7 +151,9 @@ impl Build {
             };
             let (set, text) = match p {
                 BuildPassive::Id(_) => (None, None),
-                BuildPassive::Detailed(d) => (scheme.decode(d.weapon_set), d.additional_text.as_deref()),
+                BuildPassive::Detailed(d) => {
+                    (scheme.decode(d.weapon_set), d.additional_text.as_deref())
+                }
             };
             match set {
                 Some(s) => alloc.weapon_sets[s].push(h),

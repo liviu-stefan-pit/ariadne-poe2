@@ -4,7 +4,10 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::geometry::{EdgeShape, Pos, node_position, orbit_radius};
-use crate::raw::{ClassDef, Connection, Constants, GroupId, NodeFlags, NodeId, PointGrants, RawTree, SkillOverride};
+use crate::raw::{
+    ClassDef, Connection, Constants, GroupId, NodeFlags, NodeId, PointGrants, RawTree,
+    SkillOverride,
+};
 
 /// Dense index into [`PassiveTree::nodes`]. All hot-path code uses these.
 pub type NodeIdx = u32;
@@ -183,17 +186,29 @@ impl PassiveTree {
                 adjacency[b as usize].push(a);
                 let (na, nb) = (&nodes[a as usize], &nodes[b as usize]);
                 let shape = edge_shape(&raw.constants, na, nb, &groups[group_idx[&na.group]], c);
-                edges.push(Edge { a, b, shape, hidden: edge_hidden(na, nb) });
+                edges.push(Edge {
+                    a,
+                    b,
+                    shape,
+                    hidden: edge_hidden(na, nb),
+                });
             }
         }
         for adj in &mut adjacency {
             adj.sort_unstable();
         }
         for (node, ids) in nodes.iter_mut().zip(raw_unlock) {
-            node.unlock = ids.iter().filter_map(|id| id_to_idx.get(id).copied()).collect();
+            node.unlock = ids
+                .iter()
+                .filter_map(|id| id_to_idx.get(id).copied())
+                .collect();
         }
-        let override_idx: HashMap<NodeId, usize> =
-            raw.skill_overrides.iter().enumerate().map(|(i, o)| (o.id, i)).collect();
+        let override_idx: HashMap<NodeId, usize> = raw
+            .skill_overrides
+            .iter()
+            .enumerate()
+            .map(|(i, o)| (o.id, i))
+            .collect();
         let class_overrides = raw
             .classes
             .iter()
@@ -260,7 +275,10 @@ impl PassiveTree {
 
     /// Index of the class that lists ascendancy `id`.
     pub fn class_of_ascendancy(&self, id: &str) -> Option<u32> {
-        self.classes.iter().position(|c| c.ascendancies.iter().any(|a| a.id == id)).map(|i| i as u32)
+        self.classes
+            .iter()
+            .position(|c| c.ascendancies.iter().any(|a| a.id == id))
+            .map(|i| i as u32)
     }
 
     /// Start node of the ascendancy with data id `id` (e.g. "Monk3").
@@ -333,12 +351,26 @@ mod tests {
 
     fn small() -> PassiveTree {
         let mut straight = node(13, 1, 2, 12, &[]);
-        straight.connections.push(Connection { id: 11, straight: true, ..Default::default() });
+        straight.connections.push(Connection {
+            id: 11,
+            straight: true,
+            ..Default::default()
+        });
         PassiveTree::build(RawTree {
             constants: Constants::poe2(),
             groups: vec![
-                RawGroup { id: 1, x: 0.0, y: 0.0, orbits: vec![0, 2] },
-                RawGroup { id: 2, x: 1000.0, y: 0.0, orbits: vec![0] },
+                RawGroup {
+                    id: 1,
+                    x: 0.0,
+                    y: 0.0,
+                    orbits: vec![0, 2],
+                },
+                RawGroup {
+                    id: 2,
+                    x: 1000.0,
+                    y: 0.0,
+                    orbits: vec![0],
+                },
             ],
             nodes: vec![
                 node(10, 1, 0, 0, &[11]),
@@ -346,7 +378,11 @@ mod tests {
                 node(12, 1, 2, 6, &[20]),     // 90 degrees on orbit 2 (24 slots)
                 straight,                     // same orbit as 11 but forced straight
                 node(20, 2, 0, 0, &[99]),     // dangling connection
-                RawNode { id: 30, group: None, ..Default::default() },
+                RawNode {
+                    id: 30,
+                    group: None,
+                    ..Default::default()
+                },
             ],
             ..Default::default()
         })
@@ -377,7 +413,11 @@ mod tests {
         assert!((n12.pos.x - 162.0).abs() < 1e-3 && n12.pos.y.abs() < 1e-3);
         let shape_of = |a, b| {
             let (a, b) = (t.idx_of(a).unwrap(), t.idx_of(b).unwrap());
-            t.edges.iter().find(|e| (e.a == a && e.b == b) || (e.a == b && e.b == a)).unwrap().shape
+            t.edges
+                .iter()
+                .find(|e| (e.a == a && e.b == b) || (e.a == b && e.b == a))
+                .unwrap()
+                .shape
         };
         assert!(matches!(shape_of(11, 12), EdgeShape::Arc { radius, .. } if radius == 162.0));
         assert_eq!(shape_of(10, 11), EdgeShape::Line); // different orbits
@@ -388,22 +428,39 @@ mod tests {
     #[test]
     fn explicit_position_and_arc_centre() {
         let t = PassiveTree::build(RawTree {
-            groups: vec![RawGroup { id: 1, ..Default::default() }],
+            groups: vec![RawGroup {
+                id: 1,
+                ..Default::default()
+            }],
             nodes: vec![
                 RawNode {
                     id: 1,
                     group: Some(1),
                     pos: Some([100.0, 0.0]),
-                    connections: vec![Connection { id: 2, arc_center: Some([0.0, 0.0]), ..Default::default() }],
+                    connections: vec![Connection {
+                        id: 2,
+                        arc_center: Some([0.0, 0.0]),
+                        ..Default::default()
+                    }],
                     ..Default::default()
                 },
-                RawNode { id: 2, group: Some(1), pos: Some([0.0, 100.0]), ..Default::default() },
+                RawNode {
+                    id: 2,
+                    group: Some(1),
+                    pos: Some([0.0, 100.0]),
+                    ..Default::default()
+                },
             ],
             ..Default::default()
         });
         assert_eq!(t.node(0).pos, Pos::new(100.0, 0.0));
         match t.edges[0].shape {
-            EdgeShape::Arc { center, radius, sweep, .. } => {
+            EdgeShape::Arc {
+                center,
+                radius,
+                sweep,
+                ..
+            } => {
                 assert_eq!(center, Pos::new(0.0, 0.0));
                 assert!((radius - 100.0).abs() < 1e-3);
                 assert!((sweep.abs() - std::f32::consts::FRAC_PI_2).abs() < 1e-3);
@@ -422,21 +479,39 @@ mod tests {
             connections: to.iter().map(|&i| Connection::to(i)).collect(),
             ..Default::default()
         };
-        let start = NodeFlags { class_start: vec![0], ..Default::default() };
+        let start = NodeFlags {
+            class_start: vec![0],
+            ..Default::default()
+        };
         let t = PassiveTree::build(RawTree {
-            groups: vec![RawGroup { id: 1, ..Default::default() }],
+            groups: vec![RawGroup {
+                id: 1,
+                ..Default::default()
+            }],
             nodes: vec![
                 mk(1, start, None, &[2, 4]),
                 mk(2, NodeFlags::default(), None, &[3]),
                 mk(3, NodeFlags::default(), None, &[]),
-                mk(4, NodeFlags { ascendancy_start: true, ..Default::default() }, Some("A1"), &[5]),
+                mk(
+                    4,
+                    NodeFlags {
+                        ascendancy_start: true,
+                        ..Default::default()
+                    },
+                    Some("A1"),
+                    &[5],
+                ),
                 mk(5, NodeFlags::default(), Some("A1"), &[]),
             ],
             ..Default::default()
         });
         let hidden = |a, b| {
             let (a, b) = (t.idx_of(a).unwrap(), t.idx_of(b).unwrap());
-            t.edges.iter().find(|e| (e.a == a && e.b == b) || (e.a == b && e.b == a)).unwrap().hidden
+            t.edges
+                .iter()
+                .find(|e| (e.a == a && e.b == b) || (e.a == b && e.b == a))
+                .unwrap()
+                .hidden
         };
         assert!(hidden(1, 2), "class start edges are hidden");
         assert!(hidden(1, 4), "main tree to ascendancy is hidden");

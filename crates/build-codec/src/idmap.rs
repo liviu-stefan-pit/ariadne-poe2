@@ -44,14 +44,17 @@ impl IdMap {
             let Some(id) = n.id else { continue };
             let hash = match n.skill {
                 Some(h) => h,
-                None => key.parse().map_err(|_| Error::Format(format!("bad node key {key}")))?,
+                None => key
+                    .parse()
+                    .map_err(|_| Error::Format(format!("bad node key {key}")))?,
             };
             m.by_string.insert(id.clone(), hash);
             m.by_hash.insert(hash, id);
         }
         for c in d.classes {
             m.class_names.push(c.name);
-            m.ascendancies.push(c.ascendancies.into_iter().map(|a| a.id).collect());
+            m.ascendancies
+                .push(c.ascendancies.into_iter().map(|a| a.id).collect());
         }
         Ok(m)
     }
@@ -69,7 +72,10 @@ impl IdMap {
     }
     /// `(class_id, ascend_class_id)` (PoB indices; 0 = no ascendancy) for an ascendancy id like `Warrior1`.
     pub fn class_of_ascendancy(&self, asc: &str) -> Option<(usize, usize)> {
-        self.ascendancies.iter().enumerate().find_map(|(c, v)| v.iter().position(|a| a == asc).map(|i| (c, i + 1)))
+        self.ascendancies
+            .iter()
+            .enumerate()
+            .find_map(|(c, v)| v.iter().position(|a| a == asc).map(|i| (c, i + 1)))
     }
     pub fn ascendancy_id(&self, class_id: usize, ascend_class_id: usize) -> Option<&str> {
         let i = ascend_class_id.checked_sub(1)?;

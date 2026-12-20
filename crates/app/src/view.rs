@@ -7,7 +7,9 @@
 //!   synthetic tree and while art is still loading.
 
 use egui::epaint::Vertex;
-use egui::{Color32, Mesh, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, TextureId, Ui, pos2, vec2};
+use egui::{
+    Color32, Mesh, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, TextureId, Ui, pos2, vec2,
+};
 use planner_core::Allocation;
 use rstar::primitives::GeomWithData;
 use rstar::{AABB, RTree};
@@ -108,8 +110,14 @@ impl NodeKeys {
             icon_active: n.icon.as_ref().map(|i| format!("{cat}Active:{i}")),
             icon_inactive: n.icon.as_ref().map(|i| format!("{cat}Inactive:{i}")),
             frames: [0, 1, 2].map(|s| frame_key(kind, n.flags.blighted, s)),
-            effect_active: n.effect_image.as_ref().map(|i| format!("masteryEffectActive:{i}")),
-            effect_inactive: n.effect_image.as_ref().map(|i| format!("masteryEffectInactive:{i}")),
+            effect_active: n
+                .effect_image
+                .as_ref()
+                .map(|i| format!("masteryEffectActive:{i}")),
+            effect_inactive: n
+                .effect_image
+                .as_ref()
+                .map(|i| format!("masteryEffectInactive:{i}")),
             icon_res: [None; 2],
             frame_res: [None; 3],
         }
@@ -122,7 +130,11 @@ const ICON_MIN_ZOOM: f32 = 0.04;
 /// Below this zoom plain small nodes are not drawn unless active.
 const SMALL_MIN_ZOOM: f32 = 0.03;
 
-const LINE_KEYS: [&str; 3] = ["line:LineConnectorNormal", "line:LineConnectorIntermediate", "line:LineConnectorActive"];
+const LINE_KEYS: [&str; 3] = [
+    "line:LineConnectorNormal",
+    "line:LineConnectorIntermediate",
+    "line:LineConnectorActive",
+];
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct DrawStats {
@@ -166,11 +178,18 @@ struct Frame {
 
 impl Frame {
     fn to_screen(&self, p: Pos) -> Pos2 {
-        self.rect.center() + vec2((p.x - self.center.x) * self.zoom, (p.y - self.center.y) * self.zoom)
+        self.rect.center()
+            + vec2(
+                (p.x - self.center.x) * self.zoom,
+                (p.y - self.center.y) * self.zoom,
+            )
     }
 
     fn visible(&self, bb: [f32; 4]) -> bool {
-        !(bb[2] < self.view[0] || bb[0] > self.view[2] || bb[3] < self.view[1] || bb[1] > self.view[3])
+        !(bb[2] < self.view[0]
+            || bb[0] > self.view[2]
+            || bb[3] < self.view[1]
+            || bb[1] > self.view[3])
     }
 
     fn visible_around(&self, p: Pos, half: f32) -> bool {
@@ -194,7 +213,8 @@ impl Layer {
     }
 
     fn sprite(&mut self, s: Sprite, center: Pos2, size: egui::Vec2, tint: Color32) {
-        self.mesh(s.tex).add_rect_with_uv(Rect::from_center_size(center, size), s.uv, tint);
+        self.mesh(s.tex)
+            .add_rect_with_uv(Rect::from_center_size(center, size), s.uv, tint);
     }
 
     /// Arbitrary quad: corners in order with matching UVs.
@@ -202,14 +222,23 @@ impl Layer {
         let m = self.mesh(tex);
         let base = m.vertices.len() as u32;
         for (pos, uv) in pts.into_iter().zip(uvs) {
-            m.vertices.push(Vertex { pos, uv, color: tint });
+            m.vertices.push(Vertex {
+                pos,
+                uv,
+                color: tint,
+            });
         }
         m.add_triangle(base, base + 1, base + 2);
         m.add_triangle(base, base + 2, base + 3);
     }
 
     fn paint(self, painter: &Painter) {
-        painter.extend(self.meshes.into_iter().filter(|m| !m.is_empty()).map(Shape::mesh));
+        painter.extend(
+            self.meshes
+                .into_iter()
+                .filter(|m| !m.is_empty())
+                .map(Shape::mesh),
+        );
     }
 }
 
@@ -229,17 +258,31 @@ impl TreeView {
             .map(|e| {
                 let (a, b) = (tree.node(e.a).pos, tree.node(e.b).pos);
                 let mut bb = [a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y)];
-                if let EdgeShape::Arc { center, radius, start, sweep } = e.shape {
+                if let EdgeShape::Arc {
+                    center,
+                    radius,
+                    start,
+                    sweep,
+                } = e.shape
+                {
                     for k in 0..=16 {
                         let p = point_on_circle(center, radius, start + sweep * k as f32 / 16.0);
-                        bb = [bb[0].min(p.x), bb[1].min(p.y), bb[2].max(p.x), bb[3].max(p.y)];
+                        bb = [
+                            bb[0].min(p.x),
+                            bb[1].min(p.y),
+                            bb[2].max(p.x),
+                            bb[3].max(p.y),
+                        ];
                     }
                 }
                 bb
             })
             .collect();
-        let group_members: std::collections::HashMap<u32, &[NodeIdx]> =
-            tree.groups.iter().map(|g| (g.id, g.nodes.as_slice())).collect();
+        let group_members: std::collections::HashMap<u32, &[NodeIdx]> = tree
+            .groups
+            .iter()
+            .map(|g| (g.id, g.nodes.as_slice()))
+            .collect();
         let masteries = tree
             .nodes
             .iter()
@@ -247,7 +290,14 @@ impl TreeView {
             .filter(|(_, n)| n.effect_image.is_some())
             .map(|(i, n)| {
                 let others = group_members.get(&n.group).copied().unwrap_or_default();
-                (i as NodeIdx, others.iter().copied().filter(|&m| m != i as NodeIdx).collect())
+                (
+                    i as NodeIdx,
+                    others
+                        .iter()
+                        .copied()
+                        .filter(|&m| m != i as NodeIdx)
+                        .collect(),
+                )
             })
             .collect();
         Self {
@@ -338,7 +388,11 @@ impl TreeView {
                 return None;
             }
             let w = self.to_world(rect, cursor);
-            let hit = self.index.nearest_neighbor_iter([w.x, w.y]).take(6).find(|h| !Self::is_hidden(look, alloc, h.data))?;
+            let hit = self
+                .index
+                .nearest_neighbor_iter([w.x, w.y])
+                .take(6)
+                .find(|h| !Self::is_hidden(look, alloc, h.data))?;
             let i = hit.data;
             let p = hit.geom();
             let dist = ((p[0] - w.x).powi(2) + (p[1] - w.y).powi(2)).sqrt();
@@ -362,7 +416,12 @@ impl TreeView {
             rect,
             center: self.center,
             zoom: self.zoom,
-            view: [wmin.x - margin, wmin.y - margin, wmax.x + margin, wmax.y + margin],
+            view: [
+                wmin.x - margin,
+                wmin.y - margin,
+                wmax.x + margin,
+                wmax.y + margin,
+            ],
         };
         painter.rect_filled(rect, 0.0, Palette::BG);
         if art.has("frame") && art.has("line") && art.has("skills") {
@@ -397,10 +456,16 @@ impl TreeView {
         // 1. tiled background
         if let Some(tex) = art.texture("background", z) {
             let tile = 128.0 * WORLD_PER_PX;
-            let w0 = Pos::new(f.center.x - f.rect.width() / 2.0 / z, f.center.y - f.rect.height() / 2.0 / z);
+            let w0 = Pos::new(
+                f.center.x - f.rect.width() / 2.0 / z,
+                f.center.y - f.rect.height() / 2.0 / z,
+            );
             let uv = Rect::from_min_max(
                 pos2(w0.x / tile, w0.y / tile),
-                pos2(w0.x / tile + f.rect.width() / z / tile, w0.y / tile + f.rect.height() / z / tile),
+                pos2(
+                    w0.x / tile + f.rect.width() / z / tile,
+                    w0.y / tile + f.rect.height() / z / tile,
+                ),
             );
             let mut m = Mesh::with_texture(tex);
             m.add_rect_with_uv(f.rect, uv, Color32::from_gray(150));
@@ -410,7 +475,9 @@ impl TreeView {
         // 2. backdrops (ascendancy art, central circle)
         let mut back = Layer::default();
         for b in backdrops {
-            let Some(s) = art.sprite(&b.atlas, &b.key, z) else { continue };
+            let Some(s) = art.sprite(&b.atlas, &b.key, z) else {
+                continue;
+            };
             if !f.visible_around(b.center, s.size.x / 2.0) {
                 continue;
             }
@@ -424,10 +491,23 @@ impl TreeView {
                 let (sin, cos) = b.rotation.sin_cos();
                 let h = s.size / 2.0;
                 let corner = |x: f32, y: f32| {
-                    f.to_screen(Pos::new(b.center.x + x * cos - y * sin, b.center.y + x * sin + y * cos))
+                    f.to_screen(Pos::new(
+                        b.center.x + x * cos - y * sin,
+                        b.center.y + x * sin + y * cos,
+                    ))
                 };
-                let pts = [corner(-h.x, -h.y), corner(h.x, -h.y), corner(h.x, h.y), corner(-h.x, h.y)];
-                let uvs = [s.uv.left_top(), s.uv.right_top(), s.uv.right_bottom(), s.uv.left_bottom()];
+                let pts = [
+                    corner(-h.x, -h.y),
+                    corner(h.x, -h.y),
+                    corner(h.x, h.y),
+                    corner(-h.x, h.y),
+                ];
+                let uvs = [
+                    s.uv.left_top(),
+                    s.uv.right_top(),
+                    s.uv.right_bottom(),
+                    s.uv.left_bottom(),
+                ];
                 back.quad(s.tex, pts, uvs, tint);
             }
         }
@@ -443,9 +523,13 @@ impl TreeView {
             }
             let lit = others.iter().any(|&m| alloc.is_allocated(m));
             let sprite = if lit {
-                k.effect_active.as_deref().and_then(|key| art.sprite("mastery-effect-active", key, z))
+                k.effect_active
+                    .as_deref()
+                    .and_then(|key| art.sprite("mastery-effect-active", key, z))
             } else {
-                k.effect_inactive.as_deref().and_then(|key| art.sprite("mastery-effect-disabled", key, z))
+                k.effect_inactive
+                    .as_deref()
+                    .and_then(|key| art.sprite("mastery-effect-disabled", key, z))
             };
             if let Some(s) = sprite {
                 masteries.sprite(s, f.to_screen(n.pos), s.size * z, white);
@@ -458,7 +542,11 @@ impl TreeView {
         let mut edges_drawn = 0;
         let strips = [0, 1, 2].map(|s| art.sprite("line", LINE_KEYS[s], z));
         for ((e, bb), &le) in tree.edges.iter().zip(&self.edge_bounds).zip(&look.edges) {
-            if e.hidden || !f.visible(*bb) || (le & HIDDEN != 0 && (Self::is_hidden(look, alloc, e.a) || Self::is_hidden(look, alloc, e.b))) {
+            if e.hidden
+                || !f.visible(*bb)
+                || (le & HIDDEN != 0
+                    && (Self::is_hidden(look, alloc, e.a) || Self::is_hidden(look, alloc, e.b)))
+            {
                 continue;
             }
             edges_drawn += 1;
@@ -481,9 +569,14 @@ impl TreeView {
             let (pa, pb) = (tree.node(e.a).pos, tree.node(e.b).pos);
             match e.shape {
                 EdgeShape::Line => straight_line(&mut lines, f, strip, pa, pb, half_w, tint),
-                EdgeShape::Arc { center, radius, start, sweep } => {
-                    arc_line(&mut lines, f, strip, center, radius, start, sweep, half_w, tint)
-                }
+                EdgeShape::Arc {
+                    center,
+                    radius,
+                    start,
+                    sweep,
+                } => arc_line(
+                    &mut lines, f, strip, center, radius, start, sweep, half_w, tint,
+                ),
             }
         }
         lines.paint(painter);
@@ -516,7 +609,10 @@ impl TreeView {
             // the connectors already show them.
             if z < SMALL_MIN_ZOOM
                 && state == 0
-                && matches!(kind, NodeKind::Normal | NodeKind::Attribute | NodeKind::AscendancyNormal)
+                && matches!(
+                    kind,
+                    NodeKind::Normal | NodeKind::Attribute | NodeKind::AscendancyNormal
+                )
             {
                 continue;
             }
@@ -534,7 +630,11 @@ impl TreeView {
             };
             let c = f.to_screen(n.pos);
             if held {
-                painter.circle_stroke(c, self.radii[i as usize] * z + 3.0, Stroke::new(1.5, Color32::from_rgb(120, 150, 220)));
+                painter.circle_stroke(
+                    c,
+                    self.radii[i as usize] * z + 3.0,
+                    Stroke::new(1.5, Color32::from_rgb(120, 150, 220)),
+                );
             }
 
             let k = &mut self.keys[i as usize];
@@ -544,13 +644,21 @@ impl TreeView {
             } else if state > 0 {
                 resolve(&mut k.icon_res[0], art, "skills", k.icon_active.as_deref()).zip(tex[0])
             } else {
-                resolve(&mut k.icon_res[1], art, "skills-disabled", k.icon_inactive.as_deref()).zip(tex[1])
+                resolve(
+                    &mut k.icon_res[1],
+                    art,
+                    "skills-disabled",
+                    k.icon_inactive.as_deref(),
+                )
+                .zip(tex[1])
             };
             if let Some(((uv, size), tex)) = icon {
                 icons.sprite(Sprite { tex, uv, size }, c, size * z, tint);
             }
             let key = Some(k.frames[state as usize].as_str());
-            if let Some(((uv, size), tex)) = resolve(&mut k.frame_res[state as usize], art, "frame", key).zip(tex[2]) {
+            if let Some(((uv, size), tex)) =
+                resolve(&mut k.frame_res[state as usize], art, "frame", key).zip(tex[2])
+            {
                 frames.sprite(Sprite { tex, uv, size }, c, size * z, tint);
                 self.radii[i as usize] = size.x * 0.42;
             }
@@ -588,7 +696,11 @@ impl TreeView {
         let mut lit = Vec::new();
         let mut edges_drawn = 0;
         for ((e, bb), &le) in tree.edges.iter().zip(&self.edge_bounds).zip(&look.edges) {
-            if e.hidden || !f.visible(*bb) || (le & HIDDEN != 0 && (Self::is_hidden(look, alloc, e.a) || Self::is_hidden(look, alloc, e.b))) {
+            if e.hidden
+                || !f.visible(*bb)
+                || (le & HIDDEN != 0
+                    && (Self::is_hidden(look, alloc, e.a) || Self::is_hidden(look, alloc, e.b)))
+            {
                 continue;
             }
             edges_drawn += 1;
@@ -613,10 +725,21 @@ impl TreeView {
             let pb = f.to_screen(tree.node(e.b).pos);
             match e.shape {
                 EdgeShape::Line => bucket.push(Shape::line_segment([pa, pb], stroke)),
-                EdgeShape::Arc { center, radius, start, sweep } => {
+                EdgeShape::Arc {
+                    center,
+                    radius,
+                    start,
+                    sweep,
+                } => {
                     let n = ((sweep.abs() * radius * f.zoom / 6.0) as usize).clamp(2, 64);
                     let pts = (0..=n)
-                        .map(|k| f.to_screen(point_on_circle(center, radius, start + sweep * k as f32 / n as f32)))
+                        .map(|k| {
+                            f.to_screen(point_on_circle(
+                                center,
+                                radius,
+                                start + sweep * k as f32 / n as f32,
+                            ))
+                        })
                         .collect();
                     bucket.push(Shape::line(pts, stroke));
                 }
@@ -644,7 +767,10 @@ impl TreeView {
                 Mark::None if alloc.is_pathable(tree, i) => Palette::PATHABLE,
                 Mark::None => Palette::UNALLOCATED,
             };
-            let fill = if look.nodes[i as usize] & FADED != 0 && marks[i as usize] == Mark::None && !alloc.is_allocated(i) {
+            let fill = if look.nodes[i as usize] & FADED != 0
+                && marks[i as usize] == Mark::None
+                && !alloc.is_allocated(i)
+            {
                 fill.gamma_multiply(0.3)
             } else {
                 fill
@@ -661,10 +787,18 @@ impl TreeView {
                 _ => None,
             };
             if let Some(ring) = ring.filter(|_| r > 3.0) {
-                shapes.push(Shape::circle_stroke(c, r, Stroke::new((r * 0.18).max(1.0), ring)));
+                shapes.push(Shape::circle_stroke(
+                    c,
+                    r,
+                    Stroke::new((r * 0.18).max(1.0), ring),
+                ));
             }
             if self.hovered == Some(i) {
-                shapes.push(Shape::circle_stroke(c, r + 2.0, Stroke::new(2.0, Palette::HOVER)));
+                shapes.push(Shape::circle_stroke(
+                    c,
+                    r + 2.0,
+                    Stroke::new(2.0, Palette::HOVER),
+                ));
             }
         }
         painter.extend(shapes);
@@ -689,7 +823,14 @@ fn frame_key(kind: NodeKind, blighted: bool, state: u8) -> String {
     };
     match kind {
         NodeKind::Normal | NodeKind::Attribute => {
-            format!("frame:{}", ["PSSkillFrame", "PSSkillFrameHighlighted", "PSSkillFrameActive"][state as usize])
+            format!(
+                "frame:{}",
+                [
+                    "PSSkillFrame",
+                    "PSSkillFrameHighlighted",
+                    "PSSkillFrameActive"
+                ][state as usize]
+            )
         }
         NodeKind::Notable if blighted => triple("BlightedNotableFrame"),
         NodeKind::Notable => triple("NotableFrame"),
@@ -704,7 +845,15 @@ fn frame_key(kind: NodeKind, blighted: bool, state: u8) -> String {
 
 /// Textured straight connector. The strip texture is uniform along its
 /// length, so long lines are split into strip-length pieces.
-fn straight_line(layer: &mut Layer, f: &Frame, strip: Sprite, a: Pos, b: Pos, half_w: f32, tint: Color32) {
+fn straight_line(
+    layer: &mut Layer,
+    f: &Frame,
+    strip: Sprite,
+    a: Pos,
+    b: Pos,
+    half_w: f32,
+    tint: Color32,
+) {
     let len = a.dist(b);
     if len < 1.0 {
         return;
@@ -761,7 +910,12 @@ fn arc_line(
             layer.quad(
                 strip.tex,
                 [qo, po, pi, qi],
-                [pos2(u, strip.uv.min.y), pos2(u, strip.uv.min.y), pos2(u, strip.uv.max.y), pos2(u, strip.uv.max.y)],
+                [
+                    pos2(u, strip.uv.min.y),
+                    pos2(u, strip.uv.min.y),
+                    pos2(u, strip.uv.max.y),
+                    pos2(u, strip.uv.max.y),
+                ],
                 tint,
             );
         }

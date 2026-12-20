@@ -20,7 +20,9 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fmt;
 use std::sync::Arc;
 
-pub use budget::{MAX_ASCENDANCY_POINTS, MAX_WEAPON_SETS, PointBudget, PointKind, Points, QUEST_POINTS_BY_LEVEL};
+pub use budget::{
+    MAX_ASCENDANCY_POINTS, MAX_WEAPON_SETS, PointBudget, PointKind, Points, QUEST_POINTS_BY_LEVEL,
+};
 use tree_data::{NodeIdx, PassiveTree, SkillOverride};
 
 const NONE: NodeIdx = NodeIdx::MAX;
@@ -73,8 +75,12 @@ impl fmt::Display for AllocError {
         match self {
             AllocError::Unreachable => write!(f, "node cannot be reached"),
             AllocError::OverBudget(PointKind::Passive) => write!(f, "not enough passive points"),
-            AllocError::OverBudget(PointKind::Ascendancy) => write!(f, "not enough ascendancy points"),
-            AllocError::OverBudget(PointKind::WeaponSet(k)) => write!(f, "not enough weapon set {k} points"),
+            AllocError::OverBudget(PointKind::Ascendancy) => {
+                write!(f, "not enough ascendancy points")
+            }
+            AllocError::OverBudget(PointKind::WeaponSet(k)) => {
+                write!(f, "not enough weapon set {k} points")
+            }
         }
     }
 }
@@ -97,7 +103,9 @@ impl fmt::Display for RefundError {
             RefundError::NotAllocated => write!(f, "node is not allocated"),
             RefundError::IsStart => write!(f, "the class start cannot be refunded"),
             RefundError::IsGlobal => write!(f, "global nodes are refunded from the global mode"),
-            RefundError::WouldOrphan(n) => write!(f, "refunding would disconnect {} node(s)", n.len()),
+            RefundError::WouldOrphan(n) => {
+                write!(f, "refunding would disconnect {} node(s)", n.len())
+            }
         }
     }
 }
@@ -208,13 +216,24 @@ impl Allocation {
     /// Fresh allocation containing only the class start `start`. The class is
     /// the first one starting there.
     pub fn new(tree: &PassiveTree, start: NodeIdx) -> Self {
-        let class = tree.node(start).flags.class_start.first().copied().unwrap_or(0);
+        let class = tree
+            .node(start)
+            .flags
+            .class_start
+            .first()
+            .copied()
+            .unwrap_or(0);
         Self::fresh(tree, class, start, PointBudget::default())
     }
 
     /// Fresh allocation for class `class` (index into `tree.classes`).
     pub fn for_class(tree: &PassiveTree, class: u32) -> Option<Self> {
-        Some(Self::fresh(tree, class, tree.class_start(class)?, PointBudget::default()))
+        Some(Self::fresh(
+            tree,
+            class,
+            tree.class_start(class)?,
+            PointBudget::default(),
+        ))
     }
 
     fn fresh(tree: &PassiveTree, class: u32, start: NodeIdx, budget: PointBudget) -> Self {
@@ -245,7 +264,9 @@ impl Allocation {
     /// (dropping an ascendancy of the old class); any other class starts over.
     /// Returns false if the class has no start node.
     pub fn set_class(&mut self, tree: &PassiveTree, class: u32) -> bool {
-        let Some(start) = tree.class_start(class) else { return false };
+        let Some(start) = tree.class_start(class) else {
+            return false;
+        };
         if start != self.start {
             *self = Self::fresh(tree, class, start, self.budget);
             return true;
@@ -275,7 +296,9 @@ impl Allocation {
         let new = match id {
             None => None,
             Some(id) => {
-                let (Some(class), Some(start)) = (tree.class_of_ascendancy(id), tree.ascendancy_start(id)) else {
+                let (Some(class), Some(start)) =
+                    (tree.class_of_ascendancy(id), tree.ascendancy_start(id))
+                else {
                     return false;
                 };
                 Some((class, id.to_owned(), start))
@@ -295,7 +318,10 @@ impl Allocation {
             self.masks[start as usize] = GLOBAL;
             (id, start)
         });
-        self.asc_side = self.ascendancy.as_ref().map_or(NO_SIDE, |(_, s)| self.info[*s as usize].side);
+        self.asc_side = self
+            .ascendancy
+            .as_ref()
+            .map_or(NO_SIDE, |(_, s)| self.info[*s as usize].side);
         self.prune(tree);
         true
     }
@@ -333,7 +359,11 @@ impl Allocation {
 
     /// Class-specific name/icon/stats to show for `node`, if the selected
     /// class overrides it.
-    pub fn node_override<'t>(&self, tree: &'t PassiveTree, node: NodeIdx) -> Option<&'t SkillOverride> {
+    pub fn node_override<'t>(
+        &self,
+        tree: &'t PassiveTree,
+        node: NodeIdx,
+    ) -> Option<&'t SkillOverride> {
         tree.class_override(self.class, node)
     }
 
@@ -378,7 +408,11 @@ impl Allocation {
 
     /// Every node allocated anywhere.
     pub fn iter(&self) -> impl Iterator<Item = NodeIdx> + '_ {
-        self.masks.iter().enumerate().filter(|(_, m)| **m != 0).map(|(i, _)| i as NodeIdx)
+        self.masks
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| **m != 0)
+            .map(|(i, _)| i as NodeIdx)
     }
 
     /// Points spent and available, with node grants applied. Starts and
@@ -466,18 +500,28 @@ impl Allocation {
         if info.side != 0 && info.side != self.asc_side {
             return false;
         }
-        if info.flags & GLOBAL_ONLY != 0 && self.mode != AllocMode::Global && self.masks[node as usize] & GLOBAL == 0 {
+        if info.flags & GLOBAL_ONLY != 0
+            && self.mode != AllocMode::Global
+            && self.masks[node as usize] & GLOBAL == 0
+        {
             return false;
         }
         info.flags & HAS_UNLOCK == 0
-            || tree.node(node).unlock.iter().all(|&u| self.masks[u as usize] & self.mode.usable_bits() != 0)
+            || tree
+                .node(node)
+                .unlock
+                .iter()
+                .all(|&u| self.masks[u as usize] & self.mode.usable_bits() != 0)
     }
 
     /// Not yet active, traversable, and next to an active node.
     pub fn is_pathable(&self, tree: &PassiveTree, node: NodeIdx) -> bool {
         !self.is_active(node)
             && self.traversable(tree, node)
-            && tree.neighbors(node).iter().any(|&n| self.is_active(n) && self.same_side(n, node))
+            && tree
+                .neighbors(node)
+                .iter()
+                .any(|&n| self.is_active(n) && self.same_side(n, node))
     }
 
     #[inline]
@@ -534,13 +578,21 @@ impl Allocation {
     /// Allocate `target` in the current mode along the shortest path, if the
     /// budget allows. Returns the newly allocated nodes. Attribute nodes on
     /// the path get the default attribute.
-    pub fn try_allocate(&mut self, tree: &PassiveTree, target: NodeIdx) -> Result<Vec<NodeIdx>, AllocError> {
+    pub fn try_allocate(
+        &mut self,
+        tree: &PassiveTree,
+        target: NodeIdx,
+    ) -> Result<Vec<NodeIdx>, AllocError> {
         let path = self.path_to(tree, target).ok_or(AllocError::Unreachable)?;
         let mut masks = self.masks.clone();
         for &n in &path {
             let m = &mut masks[n as usize];
             // Going global absorbs any weapon-set copies of the node.
-            *m = if self.mode == AllocMode::Global { GLOBAL } else { *m | self.mode.bit() };
+            *m = if self.mode == AllocMode::Global {
+                GLOBAL
+            } else {
+                *m | self.mode.bit()
+            };
         }
         let before = self.points(tree);
         let after = Self::count(tree, &masks, &self.budget);
@@ -585,7 +637,9 @@ impl Allocation {
         match self.mode {
             AllocMode::Global if m != 0 => masks[node as usize] = 0,
             AllocMode::WeaponSet(_) if m & GLOBAL != 0 => return Err(RefundError::IsGlobal),
-            AllocMode::WeaponSet(_) if m & self.mode.bit() != 0 => masks[node as usize] &= !self.mode.bit(),
+            AllocMode::WeaponSet(_) if m & self.mode.bit() != 0 => {
+                masks[node as usize] &= !self.mode.bit()
+            }
             _ => return Err(RefundError::NotAllocated),
         }
         self.prune_masks(tree, &mut masks);
@@ -595,7 +649,8 @@ impl Allocation {
     fn changed(&self, after: &[u8], first: NodeIdx) -> Vec<NodeIdx> {
         let mut out = vec![first];
         out.extend(
-            (0..after.len() as NodeIdx).filter(|&n| n != first && after[n as usize] != self.masks[n as usize]),
+            (0..after.len() as NodeIdx)
+                .filter(|&n| n != first && after[n as usize] != self.masks[n as usize]),
         );
         out
     }
@@ -629,7 +684,9 @@ impl Allocation {
     /// Path of Building style refund: removes `node` and everything that
     /// depended on it. Returns the affected nodes (empty if nothing to refund).
     pub fn refund_cascade(&mut self, tree: &PassiveTree, node: NodeIdx) -> Vec<NodeIdx> {
-        let Ok(after) = self.after_refund(tree, node) else { return Vec::new() };
+        let Ok(after) = self.after_refund(tree, node) else {
+            return Vec::new();
+        };
         let set = self.changed(&after, node);
         self.apply(after);
         set
@@ -641,7 +698,10 @@ impl Allocation {
     }
 
     fn roots(&self) -> [NodeIdx; 2] {
-        [self.start, self.ascendancy.as_ref().map_or(self.start, |(_, s)| *s)]
+        [
+            self.start,
+            self.ascendancy.as_ref().map_or(self.start, |(_, s)| *s),
+        ]
     }
 
     /// Drop everything that is no longer connected or unlocked.
@@ -688,7 +748,10 @@ impl Allocation {
                             continue;
                         }
                         if self.info[n].flags & HAS_UNLOCK != 0
-                            && !tree.nodes[n].unlock.iter().all(|&u| masks[u as usize] & usable != 0)
+                            && !tree.nodes[n]
+                                .unlock
+                                .iter()
+                                .all(|&u| masks[u as usize] & usable != 0)
                         {
                             continue;
                         }
@@ -723,8 +786,17 @@ mod tests {
     ///                5 - 6 - 7 - 8(start B) - 9
     /// ```
     fn graph() -> PassiveTree {
-        let edges: &[(NodeId, NodeId)] =
-            &[(1, 2), (2, 3), (3, 4), (2, 5), (5, 6), (6, 7), (4, 7), (7, 8), (8, 9)];
+        let edges: &[(NodeId, NodeId)] = &[
+            (1, 2),
+            (2, 3),
+            (3, 4),
+            (2, 5),
+            (5, 6),
+            (6, 7),
+            (4, 7),
+            (7, 8),
+            (8, 9),
+        ];
         let nodes = (1..=9)
             .map(|id| RawNode {
                 id,
@@ -747,7 +819,10 @@ mod tests {
             })
             .collect();
         PassiveTree::build(RawTree {
-            groups: vec![RawGroup { id: 1, ..Default::default() }],
+            groups: vec![RawGroup {
+                id: 1,
+                ..Default::default()
+            }],
             nodes,
             ..Default::default()
         })
@@ -768,8 +843,14 @@ mod tests {
         assert_eq!(ids(&t, &a.path_to(&t, i(&t, 4)).unwrap()), [2, 3, 4]);
         assert_eq!(a.path_to(&t, i(&t, 7)).unwrap().len(), 4); // 2-3-4-7 or 2-5-6-7
         assert_eq!(a.path_to(&t, i(&t, 1)).unwrap(), Vec::<NodeIdx>::new());
-        assert!(a.path_to(&t, i(&t, 8)).is_none(), "other class start is a wall");
-        assert!(a.path_to(&t, i(&t, 9)).is_none(), "9 is only reachable through start B");
+        assert!(
+            a.path_to(&t, i(&t, 8)).is_none(),
+            "other class start is a wall"
+        );
+        assert!(
+            a.path_to(&t, i(&t, 9)).is_none(),
+            "9 is only reachable through start B"
+        );
     }
 
     #[test]
@@ -791,7 +872,10 @@ mod tests {
         a.allocate_path(&t, i(&t, 6)).unwrap();
         a.allocate_path(&t, i(&t, 5)).unwrap(); // 2-3-4-7-6-5-2
         assert!(a.can_refund(&t, i(&t, 3)) && a.can_refund(&t, i(&t, 6)));
-        assert!(!a.can_refund(&t, i(&t, 2)), "2 is the only link to the start");
+        assert!(
+            !a.can_refund(&t, i(&t, 2)),
+            "2 is the only link to the start"
+        );
         assert_eq!(a.refund_cascade(&t, i(&t, 2)).len(), 6);
         assert_eq!(a.len(), 1);
     }
@@ -802,11 +886,21 @@ mod tests {
         let mut a = Allocation::new(&t, i(&t, 1));
         a.allocate_path(&t, i(&t, 2)).unwrap();
         assert!(a.set_mode(AllocMode::WeaponSet(1)));
-        assert!(!a.set_mode(AllocMode::WeaponSet(3)), "third set needs budget.weapon_sets = 3");
-        assert!(a.path_to(&t, i(&t, 4)).is_none(), "keystone 4 is global-only");
+        assert!(
+            !a.set_mode(AllocMode::WeaponSet(3)),
+            "third set needs budget.weapon_sets = 3"
+        );
+        assert!(
+            a.path_to(&t, i(&t, 4)).is_none(),
+            "keystone 4 is global-only"
+        );
         assert_eq!(ids(&t, &a.allocate_path(&t, i(&t, 6)).unwrap()), [5, 6]);
         assert!(a.set_mode(AllocMode::WeaponSet(2)));
-        assert_eq!(ids(&t, &a.allocate_path(&t, i(&t, 5)).unwrap()), [5], "set 1 nodes are not usable in set 2");
+        assert_eq!(
+            ids(&t, &a.allocate_path(&t, i(&t, 5)).unwrap()),
+            [5],
+            "set 1 nodes are not usable in set 2"
+        );
         assert_eq!(a.weapon_sets_of(i(&t, 5)).collect::<Vec<_>>(), [1, 2]);
         let p = a.points(&t);
         assert_eq!((p.passive_spent, p.weapon_set_spent), (1 + 2, [2, 1, 0]));
@@ -823,7 +917,10 @@ mod tests {
         let t = PassiveTree::build(tree_data::synthetic::generate(&SyntheticParams::default()));
         let start = t.class_start(0).unwrap();
         let mut a = Allocation::new(&t, start);
-        a.set_budget(PointBudget { passive: 10_000, ..PointBudget::default() });
+        a.set_budget(PointBudget {
+            passive: 10_000,
+            ..PointBudget::default()
+        });
         let far = (0..t.nodes.len() as NodeIdx)
             .filter(|&n| a.traversable(&t, n))
             .max_by(|&x, &y| {

@@ -36,21 +36,33 @@ fn farthest(tree: &PassiveTree, a: &Allocation) -> NodeIdx {
 }
 
 fn main() {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/upstream/poe2-skilltree-export");
-    let tree = tree_data::load(&GggExportSource { dir }).expect("real tree (clone the GGG export first)");
+    let dir =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/upstream/poe2-skilltree-export");
+    let tree =
+        tree_data::load(&GggExportSource { dir }).expect("real tree (clone the GGG export first)");
     println!("{} nodes", tree.nodes.len());
     let monk = tree.classes.iter().position(|c| c.name == "Monk").unwrap() as u32;
 
     let mut a = Allocation::for_class(&tree, monk).unwrap();
-    a.set_budget(PointBudget { passive: 10_000, weapon_set: 10_000, ..PointBudget::default() });
+    a.set_budget(PointBudget {
+        passive: 10_000,
+        weapon_set: 10_000,
+        ..PointBudget::default()
+    });
     a.set_ascendancy(&tree, Some("Monk3"));
     let far = farthest(&tree, &a);
-    println!("fresh tree: farthest path {} nodes", a.path_to(&tree, far).unwrap().len());
-    time("path_to farthest, fresh tree", 2000, || a.path_to(&tree, far));
+    println!(
+        "fresh tree: farthest path {} nodes",
+        a.path_to(&tree, far).unwrap().len()
+    );
+    time("path_to farthest, fresh tree", 2000, || {
+        a.path_to(&tree, far)
+    });
 
     // A full build: ~120 global points spread over the tree, plus weapon sets.
-    let keystones: Vec<NodeIdx> =
-        (0..tree.nodes.len() as NodeIdx).filter(|&n| tree.node(n).flags.keystone).collect();
+    let keystones: Vec<NodeIdx> = (0..tree.nodes.len() as NodeIdx)
+        .filter(|&n| tree.node(n).flags.keystone)
+        .collect();
     for &k in &keystones {
         if a.points(&tree).passive_spent >= 110 {
             break;
@@ -64,13 +76,21 @@ fn main() {
         a.allocate_path(&tree, p[0]);
     }
     a.set_mode(AllocMode::Global);
-    println!("built: {} nodes allocated, points {:?}", a.len(), a.points(&tree));
+    println!(
+        "built: {} nodes allocated, points {:?}",
+        a.len(),
+        a.points(&tree)
+    );
 
     let far = farthest(&tree, &a);
-    time("path_to farthest, full build, global", 2000, || a.path_to(&tree, far));
+    time("path_to farthest, full build, global", 2000, || {
+        a.path_to(&tree, far)
+    });
     a.set_mode(AllocMode::WeaponSet(2));
     let far2 = farthest(&tree, &a);
-    time("path_to farthest, full build, weapon set 2", 2000, || a.path_to(&tree, far2));
+    time("path_to farthest, full build, weapon set 2", 2000, || {
+        a.path_to(&tree, far2)
+    });
     a.set_mode(AllocMode::Global);
     let asc = (0..tree.nodes.len() as NodeIdx)
         .filter(|&n| tree.node(n).ascendancy.as_deref() == Some("Monk3"))
@@ -78,9 +98,20 @@ fn main() {
         .max()
         .unwrap()
         .1;
-    time("path_to farthest ascendancy node", 2000, || a.path_to(&tree, asc));
-    let unreachable = (0..tree.nodes.len() as NodeIdx).find(|&n| !a.is_allocated(n) && a.path_to(&tree, n).is_none()).unwrap();
-    time("path_to unreachable node", 2000, || a.path_to(&tree, unreachable));
-    let first = a.iter().find(|&n| n != a.start() && !tree.node(n).flags.ascendancy_start).unwrap();
-    time("refund_set near the start (big cascade)", 2000, || a.refund_set(&tree, first));
+    time("path_to farthest ascendancy node", 2000, || {
+        a.path_to(&tree, asc)
+    });
+    let unreachable = (0..tree.nodes.len() as NodeIdx)
+        .find(|&n| !a.is_allocated(n) && a.path_to(&tree, n).is_none())
+        .unwrap();
+    time("path_to unreachable node", 2000, || {
+        a.path_to(&tree, unreachable)
+    });
+    let first = a
+        .iter()
+        .find(|&n| n != a.start() && !tree.node(n).flags.ascendancy_start)
+        .unwrap();
+    time("refund_set near the start (big cascade)", 2000, || {
+        a.refund_set(&tree, first)
+    });
 }

@@ -83,7 +83,10 @@ mod tests {
 
     #[test]
     fn json_round_trip() {
-        let raw = generate(&SyntheticParams { rings: 2, ..Default::default() });
+        let raw = generate(&SyntheticParams {
+            rings: 2,
+            ..Default::default()
+        });
         let back = parse_json(to_json(&raw).as_bytes()).unwrap();
         assert_eq!(raw, back);
     }
@@ -102,7 +105,10 @@ mod tests {
         assert_eq!(tree.nodes.len(), 2);
         assert_eq!(tree.class_start(0), Some(0));
         let n = tree.node(1);
-        assert!((n.pos.y - 82.0).abs() < 1e-3, "slot 3 of 6 is straight down");
+        assert!(
+            (n.pos.y - 82.0).abs() < 1e-3,
+            "slot 3 of 6 is straight down"
+        );
     }
 
     #[test]

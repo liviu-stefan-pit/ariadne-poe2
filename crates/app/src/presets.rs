@@ -33,16 +33,28 @@ pub fn from_json(s: &str) -> Result<Preset, String> {
 }
 
 fn rule(text: &str) -> RuleSpec {
-    RuleSpec { text: text.into(), enabled: true, fade: false, scope: Vec::new() }
+    RuleSpec {
+        text: text.into(),
+        enabled: true,
+        fade: false,
+        scope: Vec::new(),
+    }
 }
 
 /// Examples shipped with the app.
 pub fn builtins() -> Vec<Preset> {
-    let named = |name: &str, rules: Vec<RuleSpec>| Preset { name: name.into(), rules, ..Default::default() };
+    let named = |name: &str, rules: Vec<RuleSpec>| Preset {
+        name: name.into(),
+        rules,
+        ..Default::default()
+    };
     vec![
         named("No flask nodes", vec![rule("flask")]),
         named("No flask or charm nodes", vec![rule("flask OR charm")]),
-        named("No minion nodes", vec![rule("minion OR companion OR spectre")]),
+        named(
+            "No minion nodes",
+            vec![rule("minion OR companion OR spectre")],
+        ),
         named("Fade small nodes without life or energy shield", {
             let mut r = rule("NOT (life OR \"energy shield\")");
             r.fade = true;
@@ -63,14 +75,18 @@ pub mod files {
         let base = std::env::var_os("APPDATA")
             .map(PathBuf::from)
             .map(|p| p.join("Ariadne"))
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config").join("ariadne")))?;
+            .or_else(|| {
+                std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config").join("ariadne"))
+            })?;
         Some(base.join("filters"))
     }
 
     /// Saved presets, newest first.
     pub fn list() -> Vec<PathBuf> {
         let Some(dir) = dir() else { return Vec::new() };
-        let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return Vec::new();
+        };
         let mut v: Vec<(std::time::SystemTime, PathBuf)> = rd
             .flatten()
             .filter(|e| e.file_name().to_string_lossy().ends_with(EXT))
@@ -83,8 +99,17 @@ pub mod files {
     pub fn save(p: &Preset) -> Result<PathBuf, String> {
         let dir = dir().ok_or("no config directory")?;
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let safe: String =
-            p.name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
+        let safe: String = p
+            .name
+            .chars()
+            .map(|c| {
+                if c.is_alphanumeric() || c == ' ' || c == '-' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
         let path = dir.join(format!("{}{EXT}", safe.trim()));
         std::fs::write(&path, to_json(p)).map_err(|e| e.to_string())?;
         Ok(path)
@@ -94,7 +119,10 @@ pub mod files {
         let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
         let mut p = from_json(&text)?;
         if p.name.is_empty() {
-            p.name = path.file_name().map(|n| n.to_string_lossy().replace(EXT, "")).unwrap_or_default();
+            p.name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().replace(EXT, ""))
+                .unwrap_or_default();
         }
         Ok(p)
     }
@@ -106,8 +134,16 @@ mod tests {
 
     #[test]
     fn preset_round_trips() {
-        let p = Preset { name: "x".into(), hidden: vec![5, 9], tags: vec!["Cold".into()], ..builtins().remove(0) };
+        let p = Preset {
+            name: "x".into(),
+            hidden: vec![5, 9],
+            tags: vec!["Cold".into()],
+            ..builtins().remove(0)
+        };
         let q = from_json(&to_json(&p)).unwrap();
-        assert_eq!((q.hidden, q.tags, q.rules.len()), (vec![5, 9], vec!["Cold".to_owned()], 1));
+        assert_eq!(
+            (q.hidden, q.tags, q.rules.len()),
+            (vec![5, 9], vec!["Cold".to_owned()], 1)
+        );
     }
 }

@@ -177,7 +177,10 @@ pub struct Connection {
 
 impl Connection {
     pub fn to(id: NodeId) -> Self {
-        Self { id, ..Default::default() }
+        Self {
+            id,
+            ..Default::default()
+        }
     }
 }
 
@@ -204,7 +207,9 @@ impl Constants {
     /// does not publish it). Angles are evenly spaced.
     pub fn poe2() -> Self {
         Self {
-            orbit_radii: vec![0.0, 82.0, 162.0, 335.0, 493.0, 662.0, 846.0, 251.0, 1080.0, 1322.0],
+            orbit_radii: vec![
+                0.0, 82.0, 162.0, 335.0, 493.0, 662.0, 846.0, 251.0, 1080.0, 1322.0,
+            ],
             skills_per_orbit: vec![1, 12, 24, 24, 72, 72, 72, 24, 72, 144],
             orbit_angles: Vec::new(),
         }
@@ -219,7 +224,11 @@ impl Constants {
             .iter()
             .map(|&n| special_angle_table(n).unwrap_or_default())
             .collect();
-        Self { orbit_radii, skills_per_orbit, orbit_angles }
+        Self {
+            orbit_radii,
+            skills_per_orbit,
+            orbit_angles,
+        }
     }
 }
 
@@ -227,12 +236,13 @@ impl Constants {
 pub fn special_angle_table(slots: u32) -> Option<Vec<f32>> {
     let deg: &[f32] = match slots {
         16 => &[
-            0., 30., 45., 60., 90., 120., 135., 150., 180., 210., 225., 240., 270., 300., 315., 330.,
+            0., 30., 45., 60., 90., 120., 135., 150., 180., 210., 225., 240., 270., 300., 315.,
+            330.,
         ],
         40 => &[
-            0., 10., 20., 30., 40., 45., 50., 60., 70., 80., 90., 100., 110., 120., 130., 135., 140.,
-            150., 160., 170., 180., 190., 200., 210., 220., 225., 230., 240., 250., 260., 270., 280.,
-            290., 300., 310., 315., 320., 330., 340., 350.,
+            0., 10., 20., 30., 40., 45., 50., 60., 70., 80., 90., 100., 110., 120., 130., 135.,
+            140., 150., 160., 170., 180., 190., 200., 210., 220., 225., 230., 240., 250., 260.,
+            270., 280., 290., 300., 310., 315., 320., 330., 340., 350.,
         ],
         _ => return None,
     };

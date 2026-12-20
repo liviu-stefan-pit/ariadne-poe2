@@ -49,7 +49,10 @@ impl SearchIndex {
         self.hay
             .iter()
             .enumerate()
-            .filter(|(i, h)| tree.nodes[*i].name.len() + tree.nodes[*i].stats.len() > 0 && matches_terms(h, &terms))
+            .filter(|(i, h)| {
+                tree.nodes[*i].name.len() + tree.nodes[*i].stats.len() > 0
+                    && matches_terms(h, &terms)
+            })
             .map(|(i, _)| i as NodeIdx)
             .collect()
     }
@@ -77,13 +80,20 @@ impl Search {
     }
 
     /// Draws the search box. Returns a node to jump the camera to, if any.
-    pub fn ui(&mut self, ui: &mut egui::Ui, tree: &PassiveTree, index: &SearchIndex) -> Option<NodeIdx> {
+    pub fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        tree: &PassiveTree,
+        index: &SearchIndex,
+    ) -> Option<NodeIdx> {
         if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::F)) {
             self.want_focus = true;
         }
         let mut jump = None;
         ui.label("Search");
-        let edit = egui::TextEdit::singleline(&mut self.query).hint_text("name or stat, e.g. cold crit").desired_width(220.0);
+        let edit = egui::TextEdit::singleline(&mut self.query)
+            .hint_text("name or stat, e.g. cold crit")
+            .desired_width(220.0);
         let resp = ui.add(edit);
         if std::mem::take(&mut self.want_focus) {
             resp.request_focus();
@@ -139,7 +149,11 @@ impl Search {
         }
         if self.is_active() {
             let n = self.results.len();
-            let text = if n == 0 { "no matches".to_owned() } else { format!("{} / {n}", self.cursor + 1) };
+            let text = if n == 0 {
+                "no matches".to_owned()
+            } else {
+                format!("{} / {n}", self.cursor + 1)
+            };
             ui.label(text);
         }
         jump
@@ -164,7 +178,13 @@ mod tests {
         let tree = PassiveTree::build(tree_data::synthetic::generate(&Default::default()));
         let idx = SearchIndex::new(&tree);
         assert!(idx.matches(&tree, "   ").is_empty());
-        let name = tree.nodes.iter().find(|n| !n.name.is_empty()).expect("a named node").name.clone();
+        let name = tree
+            .nodes
+            .iter()
+            .find(|n| !n.name.is_empty())
+            .expect("a named node")
+            .name
+            .clone();
         let upper = name.to_uppercase();
         assert!(!idx.matches(&tree, &upper).is_empty());
     }

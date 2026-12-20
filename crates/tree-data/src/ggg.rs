@@ -12,8 +12,8 @@ use serde::Deserialize;
 
 use crate::loader::{LoadError, TreeSource};
 use crate::raw::{
-    AscendancyDef, ClassDef, Connection, Constants, NodeFlags, NodeId, PointGrants, RawGroup, RawNode, RawTree,
-    SkillOverride,
+    AscendancyDef, ClassDef, Connection, Constants, NodeFlags, NodeId, PointGrants, RawGroup,
+    RawNode, RawTree, SkillOverride,
 };
 
 /// Reads `<dir>/data.json` of a local clone of the export.
@@ -168,13 +168,29 @@ pub fn parse(bytes: &[u8]) -> Result<RawTree, LoadError> {
     // Drawing info for each undirected pair, from whichever side lists it.
     let mut shapes: HashMap<(NodeId, NodeId), Connection> = HashMap::new();
     for (key, n) in &data.nodes {
-        let Ok(a) = key.parse::<NodeId>() else { continue };
+        let Ok(a) = key.parse::<NodeId>() else {
+            continue;
+        };
         for c in &n.connections {
-            let Ok(b) = c.to.parse::<NodeId>() else { continue };
+            let Ok(b) = c.to.parse::<NodeId>() else {
+                continue;
+            };
             let conn = match (c.orbit, c.orbit_x, c.orbit_y) {
-                (0, _, _) => Connection { id: b, straight: true, ..Default::default() },
-                (_, Some(x), Some(y)) => Connection { id: b, arc_center: Some([x, y]), ..Default::default() },
-                (o, _, _) => Connection { id: b, orbit: o, ..Default::default() },
+                (0, _, _) => Connection {
+                    id: b,
+                    straight: true,
+                    ..Default::default()
+                },
+                (_, Some(x), Some(y)) => Connection {
+                    id: b,
+                    arc_center: Some([x, y]),
+                    ..Default::default()
+                },
+                (o, _, _) => Connection {
+                    id: b,
+                    orbit: o,
+                    ..Default::default()
+                },
             };
             shapes.insert((a.min(b), a.max(b)), conn);
         }
@@ -183,30 +199,47 @@ pub fn parse(bytes: &[u8]) -> Result<RawTree, LoadError> {
     let mut nodes = Vec::with_capacity(data.nodes.len());
     for (key, n) in data.nodes {
         // skips the synthetic "root" entry
-        let Ok(id) = key.parse::<NodeId>() else { continue };
+        let Ok(id) = key.parse::<NodeId>() else {
+            continue;
+        };
         if dropped.contains(&id) {
             continue;
         }
         let mut connections = Vec::with_capacity(n.out.len() + n.in_.len());
         for other in n.out.iter().chain(&n.in_) {
-            let Ok(b) = other.parse::<NodeId>() else { continue };
+            let Ok(b) = other.parse::<NodeId>() else {
+                continue;
+            };
             if dropped.contains(&b) {
                 continue;
             }
-            let mut c = shapes.get(&(id.min(b), id.max(b))).copied().unwrap_or_default();
+            let mut c = shapes
+                .get(&(id.min(b), id.max(b)))
+                .copied()
+                .unwrap_or_default();
             c.id = b;
             connections.push(c);
         }
         let class_start = match &n.class_start_index {
-            Some(serde_json::Value::Array(v)) => v.iter().filter_map(|x| x.as_u64()).map(|x| x as u32).collect(),
-            Some(serde_json::Value::Number(x)) => x.as_u64().map(|x| vec![x as u32]).unwrap_or_default(),
+            Some(serde_json::Value::Array(v)) => v
+                .iter()
+                .filter_map(|x| x.as_u64())
+                .map(|x| x as u32)
+                .collect(),
+            Some(serde_json::Value::Number(x)) => {
+                x.as_u64().map(|x| vec![x as u32]).unwrap_or_default()
+            }
             _ => Vec::new(),
         };
         nodes.push(RawNode {
             id,
             name: clean_markup(&n.name),
             icon: n.icon,
-            stats: n.stats.iter().flat_map(|s| s.lines().map(clean_markup).collect::<Vec<_>>()).collect(),
+            stats: n
+                .stats
+                .iter()
+                .flat_map(|s| s.lines().map(clean_markup).collect::<Vec<_>>())
+                .collect(),
             group: n.group,
             orbit: n.orbit,
             orbit_index: n.orbit_index,
@@ -240,7 +273,14 @@ pub fn parse(bytes: &[u8]) -> Result<RawTree, LoadError> {
     let mut groups: Vec<RawGroup> = data
         .groups
         .into_iter()
-        .filter_map(|(k, g)| Some(RawGroup { id: k.parse().ok()?, x: g.x, y: g.y, orbits: g.orbits }))
+        .filter_map(|(k, g)| {
+            Some(RawGroup {
+                id: k.parse().ok()?,
+                x: g.x,
+                y: g.y,
+                orbits: g.orbits,
+            })
+        })
         .collect();
     groups.sort_unstable_by_key(|g| g.id);
 
@@ -277,13 +317,24 @@ pub fn parse(bytes: &[u8]) -> Result<RawTree, LoadError> {
                 id: k.parse().ok()?,
                 name: clean_markup(&o.name),
                 icon: o.icon,
-                stats: o.stats.iter().flat_map(|s| s.lines().map(clean_markup).collect::<Vec<_>>()).collect(),
+                stats: o
+                    .stats
+                    .iter()
+                    .flat_map(|s| s.lines().map(clean_markup).collect::<Vec<_>>())
+                    .collect(),
             })
         })
         .collect();
     skill_overrides.sort_unstable_by_key(|o| o.id);
 
-    Ok(RawTree { version: "GGG export".into(), constants: Constants::poe2(), classes, groups, nodes, skill_overrides })
+    Ok(RawTree {
+        version: "GGG export".into(),
+        constants: Constants::poe2(),
+        classes,
+        groups,
+        nodes,
+        skill_overrides,
+    })
 }
 
 /// `"[EnergyShield|Energy Shield] does [Melee]"` -> `"Energy Shield does Melee"`.
@@ -344,16 +395,29 @@ mod tests {
 
         let edge = |a, b| {
             let (a, b) = (i(a), i(b));
-            *tree.edges.iter().find(|e| (e.a == a && e.b == b) || (e.a == b && e.b == a)).unwrap()
+            *tree
+                .edges
+                .iter()
+                .find(|e| (e.a == a && e.b == b) || (e.a == b && e.b == a))
+                .unwrap()
         };
-        assert!(matches!(edge(11, 12).shape, EdgeShape::Arc { radius, .. } if (radius - 162.0).abs() < 1e-3));
-        assert_eq!(edge(12, 13).shape, EdgeShape::Line, "orbit 0 connection forces a straight line");
+        assert!(
+            matches!(edge(11, 12).shape, EdgeShape::Arc { radius, .. } if (radius - 162.0).abs() < 1e-3)
+        );
+        assert_eq!(
+            edge(12, 13).shape,
+            EdgeShape::Line,
+            "orbit 0 connection forces a straight line"
+        );
         assert!(edge(10, 11).hidden && edge(10, 74).hidden && !edge(11, 12).hidden);
     }
 
     #[test]
     fn markup() {
-        assert_eq!(clean_markup("[EnergyShield|Energy Shield] and [Melee] x"), "Energy Shield and Melee x");
+        assert_eq!(
+            clean_markup("[EnergyShield|Energy Shield] and [Melee] x"),
+            "Energy Shield and Melee x"
+        );
         assert_eq!(clean_markup("no tags"), "no tags");
     }
 }
