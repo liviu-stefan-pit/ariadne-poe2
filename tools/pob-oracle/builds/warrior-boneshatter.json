@@ -1,0 +1,11 @@
+{
+  "name": "warrior-boneshatter",
+  "class": "Warrior",
+  "level": 90,
+  "nodes": [3936, 46325, 33556, 55473, 5710, 6544, 23993],
+  "items": [
+    "Rarity: RARE\nOracle Maul\nSolemn Maul\nQuality: 20\nImplicits: 0\nAdds 30 to 50 Physical Damage\n120% increased Physical Damage\n8% increased Attack Speed\n+1% to Critical Hit Chance",
+    "Rarity: RARE\nOracle Loop\nRuby Ring\nImplicits: 1\n+25% to Fire Resistance\n+80 to maximum Life\n+20 to Strength"
+  ],
+  "skills": ["Boneshatter 20/0  1"]
+}
