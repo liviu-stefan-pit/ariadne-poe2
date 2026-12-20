@@ -3,6 +3,7 @@
 //! loaders ([`loader`]) and a synthetic generator ([`synthetic`]).
 
 pub mod geometry;
+pub mod ggg;
 pub mod loader;
 pub mod raw;
 pub mod synthetic;
@@ -10,6 +11,7 @@ pub mod tree;
 
 pub use geometry::{EdgeShape, Pos};
 pub use loader::{JsonFileSource, LoadError, TreeSource, load};
-pub use raw::{Connection, Constants, NodeFlags, NodeId, RawGroup, RawNode, RawTree};
+pub use ggg::GggExportSource;
+pub use raw::{AscendancyDef, ClassDef, Connection, Constants, NodeFlags, NodeId, RawGroup, RawNode, RawTree};
 pub use synthetic::{SyntheticParams, SyntheticSource};
 pub use tree::{Edge, Group, Node, NodeIdx, NodeKind, PassiveTree};

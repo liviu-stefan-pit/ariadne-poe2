@@ -121,6 +121,8 @@ impl Builder {
             connections: Vec::new(),
             flags,
             ascendancy: None,
+            pos: None,
+            effect_image: None,
         });
         self.members[group].push(self.nodes.len() - 1);
         self.nodes.len() - 1

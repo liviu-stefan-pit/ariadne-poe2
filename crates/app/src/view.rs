@@ -1,11 +1,20 @@
 //! Tree canvas: camera, spatial index, culling, painting and hit testing.
+//!
+//! Two painters share the camera and culling:
+//! - [`TreeView::paint_art`] draws GGG's art (textured meshes, one per
+//!   texture per layer, so egui does no tessellation work);
+//! - [`TreeView::paint_vector`] draws circles and lines; used for the
+//!   synthetic tree and while art is still loading.
 
-use egui::{Color32, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, vec2};
+use egui::epaint::Vertex;
+use egui::{Color32, Mesh, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, TextureId, Ui, pos2, vec2};
 use planner_core::Allocation;
 use rstar::primitives::GeomWithData;
 use rstar::{AABB, RTree};
 use tree_data::geometry::point_on_circle;
 use tree_data::{EdgeShape, NodeIdx, NodeKind, PassiveTree, Pos};
+
+use crate::art::{Art, Sprite, WORLD_PER_PX};
 
 type IndexedPoint = GeomWithData<[f32; 2], NodeIdx>;
 
@@ -35,17 +44,57 @@ impl Palette {
     pub const HOVER: Color32 = Color32::WHITE;
 }
 
-/// Node radius in world units.
+/// Node radius in world units (vector style and hit testing).
 pub fn world_radius(kind: NodeKind) -> f32 {
     match kind {
-        NodeKind::Normal | NodeKind::Attribute => 22.0,
-        NodeKind::Notable => 34.0,
-        NodeKind::JewelSocket => 32.0,
-        NodeKind::Keystone => 48.0,
-        NodeKind::AscendancyStart => 30.0,
-        NodeKind::ClassStart => 60.0,
+        NodeKind::Normal | NodeKind::Attribute | NodeKind::AscendancyNormal => 50.0,
+        NodeKind::Notable | NodeKind::JewelSocket | NodeKind::AscendancyNotable => 76.0,
+        NodeKind::Keystone => 108.0,
+        NodeKind::AscendancyStart => 45.0,
+        NodeKind::ClassStart => 120.0,
+        NodeKind::Mastery => 0.0,
     }
 }
+
+/// Large art drawn under the tree: ascendancy backgrounds and the central circle.
+pub struct Backdrop {
+    pub atlas: String,
+    pub key: String,
+    pub center: Pos,
+    /// Ascendancy id this art belongs to (dimmed unless selected).
+    pub ascendancy: Option<String>,
+    /// Clockwise rotation in radians (PoE angle convention).
+    pub rotation: f32,
+}
+
+/// Sprite keys resolved once per node, so painting does no string formatting.
+struct NodeKeys {
+    icon_active: Option<String>,
+    icon_inactive: Option<String>,
+    frames: [String; 3],
+    effect_active: Option<String>,
+    effect_inactive: Option<String>,
+}
+
+impl NodeKeys {
+    fn new(n: &tree_data::Node) -> Self {
+        let kind = n.kind();
+        let cat = match kind {
+            NodeKind::Keystone => "keystone",
+            NodeKind::Notable | NodeKind::AscendancyNotable => "notable",
+            _ => "normal",
+        };
+        Self {
+            icon_active: n.icon.as_ref().map(|i| format!("{cat}Active:{i}")),
+            icon_inactive: n.icon.as_ref().map(|i| format!("{cat}Inactive:{i}")),
+            frames: [0, 1, 2].map(|s| frame_key(kind, n.flags.blighted, s)),
+            effect_active: n.effect_image.as_ref().map(|i| format!("masteryEffectActive:{i}")),
+            effect_inactive: n.effect_image.as_ref().map(|i| format!("masteryEffectInactive:{i}")),
+        }
+    }
+}
+
+const LINE_KEYS: [&str; 3] = ["line:LineConnectorNormal", "line:LineConnectorIntermediate", "line:LineConnectorActive"];
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct DrawStats {
@@ -64,6 +113,9 @@ pub struct TreeView {
     radii: Vec<f32>,
     /// World-space bounding boxes of edges: `[min_x, min_y, max_x, max_y]`.
     edge_bounds: Vec<[f32; 4]>,
+    /// Mastery nodes with the other members of their group.
+    masteries: Vec<(NodeIdx, Vec<NodeIdx>)>,
+    keys: Vec<NodeKeys>,
     /// Camera: world point at the canvas center, and pixels per world unit.
     center: Pos,
     zoom: f32,
@@ -72,12 +124,70 @@ pub struct TreeView {
     pub stats: DrawStats,
 }
 
+/// Per-frame camera + culling state shared by both painters.
+struct Frame {
+    rect: Rect,
+    center: Pos,
+    zoom: f32,
+    view: [f32; 4],
+}
+
+impl Frame {
+    fn to_screen(&self, p: Pos) -> Pos2 {
+        self.rect.center() + vec2((p.x - self.center.x) * self.zoom, (p.y - self.center.y) * self.zoom)
+    }
+
+    fn visible(&self, bb: [f32; 4]) -> bool {
+        !(bb[2] < self.view[0] || bb[0] > self.view[2] || bb[3] < self.view[1] || bb[1] > self.view[3])
+    }
+
+    fn visible_around(&self, p: Pos, half: f32) -> bool {
+        self.visible([p.x - half, p.y - half, p.x + half, p.y + half])
+    }
+}
+
+/// Layered textured meshes; each layer keeps one mesh per texture.
+#[derive(Default)]
+struct Layer {
+    meshes: Vec<Mesh>,
+}
+
+impl Layer {
+    fn mesh(&mut self, tex: TextureId) -> &mut Mesh {
+        if let Some(i) = self.meshes.iter().position(|m| m.texture_id == tex) {
+            return &mut self.meshes[i];
+        }
+        self.meshes.push(Mesh::with_texture(tex));
+        self.meshes.last_mut().expect("just pushed")
+    }
+
+    fn sprite(&mut self, s: Sprite, center: Pos2, size: egui::Vec2, tint: Color32) {
+        self.mesh(s.tex).add_rect_with_uv(Rect::from_center_size(center, size), s.uv, tint);
+    }
+
+    /// Arbitrary quad: corners in order with matching UVs.
+    fn quad(&mut self, tex: TextureId, pts: [Pos2; 4], uvs: [Pos2; 4], tint: Color32) {
+        let m = self.mesh(tex);
+        let base = m.vertices.len() as u32;
+        for (pos, uv) in pts.into_iter().zip(uvs) {
+            m.vertices.push(Vertex { pos, uv, color: tint });
+        }
+        m.add_triangle(base, base + 1, base + 2);
+        m.add_triangle(base, base + 2, base + 3);
+    }
+
+    fn paint(self, painter: &Painter) {
+        painter.extend(self.meshes.into_iter().filter(|m| !m.is_empty()).map(Shape::mesh));
+    }
+}
+
 impl TreeView {
     pub fn new(tree: &PassiveTree) -> Self {
         let points = tree
             .nodes
             .iter()
             .enumerate()
+            .filter(|(_, n)| !n.flags.mastery)
             .map(|(i, n)| IndexedPoint::new([n.pos.x, n.pos.y], i as NodeIdx))
             .collect();
         let radii = tree.nodes.iter().map(|n| world_radius(n.kind())).collect();
@@ -96,10 +206,24 @@ impl TreeView {
                 bb
             })
             .collect();
+        let group_members: std::collections::HashMap<u32, &[NodeIdx]> =
+            tree.groups.iter().map(|g| (g.id, g.nodes.as_slice())).collect();
+        let masteries = tree
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| n.effect_image.is_some())
+            .map(|(i, n)| {
+                let others = group_members.get(&n.group).copied().unwrap_or_default();
+                (i as NodeIdx, others.iter().copied().filter(|&m| m != i as NodeIdx).collect())
+            })
+            .collect();
         Self {
             index: RTree::bulk_load(points),
             radii,
             edge_bounds,
+            masteries,
+            keys: tree.nodes.iter().map(NodeKeys::new).collect(),
             center: Pos::default(),
             zoom: 0.05,
             needs_fit: true,
@@ -114,11 +238,11 @@ impl TreeView {
 
     pub fn focus(&mut self, p: Pos) {
         self.center = p;
-        self.zoom = self.zoom.max(0.25);
+        self.zoom = self.zoom.max(0.12);
     }
 
-    fn to_screen(&self, rect: Rect, p: Pos) -> Pos2 {
-        rect.center() + vec2((p.x - self.center.x) * self.zoom, (p.y - self.center.y) * self.zoom)
+    pub fn zoom(&self) -> f32 {
+        self.zoom
     }
 
     fn to_world(&self, rect: Rect, s: Pos2) -> Pos {
@@ -140,6 +264,8 @@ impl TreeView {
         tree: &PassiveTree,
         alloc: &Allocation,
         marks: &[Mark],
+        art: &Art,
+        backdrops: &[Backdrop],
     ) -> (Response, Option<Event>) {
         let (response, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
         let rect = response.rect;
@@ -159,7 +285,7 @@ impl TreeView {
             let factor = (scroll * 0.0018).exp() * pinch;
             if (factor - 1.0).abs() > 1e-4 {
                 let before = self.to_world(rect, cursor);
-                self.zoom = (self.zoom * factor).clamp(0.01, 4.0);
+                self.zoom = (self.zoom * factor).clamp(0.01, 2.0);
                 let after = self.to_world(rect, cursor);
                 self.center.x += before.x - after.x;
                 self.center.y += before.y - after.y;
@@ -186,19 +312,192 @@ impl TreeView {
         };
 
         // --- painting ---
-        let t0 = std::time::Instant::now();
-        painter.rect_filled(rect, 0.0, Palette::BG);
-        let margin = 60.0 / self.zoom.min(1.0);
+        let t0 = web_time::Instant::now();
+        let margin = 1600.0; // largest sprite half-size (ascendancy backgrounds)
         let wmin = self.to_world(rect, rect.min);
         let wmax = self.to_world(rect, rect.max);
-        let (vx0, vy0, vx1, vy1) = (wmin.x - margin, wmin.y - margin, wmax.x + margin, wmax.y + margin);
+        let frame = Frame {
+            rect,
+            center: self.center,
+            zoom: self.zoom,
+            view: [wmin.x - margin, wmin.y - margin, wmax.x + margin, wmax.y + margin],
+        };
+        painter.rect_filled(rect, 0.0, Palette::BG);
+        if art.has("frame") && art.has("line") && art.has("skills") {
+            self.paint_art(&painter, &frame, tree, alloc, marks, art, backdrops);
+        } else {
+            self.paint_vector(&painter, &frame, tree, alloc, marks);
+        }
+        self.stats.paint_ms = t0.elapsed().as_secs_f32() * 1000.0;
+        (response, event)
+    }
 
-        let px = |world: f32, min_px: f32| (world * self.zoom).max(min_px);
+    fn visible_nodes(&self, f: &Frame) -> impl Iterator<Item = NodeIdx> + '_ {
+        let env = AABB::from_corners([f.view[0], f.view[1]], [f.view[2], f.view[3]]);
+        self.index.locate_in_envelope(env).map(|p| p.data)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn paint_art(
+        &mut self,
+        painter: &Painter,
+        f: &Frame,
+        tree: &PassiveTree,
+        alloc: &Allocation,
+        marks: &[Mark],
+        art: &Art,
+        backdrops: &[Backdrop],
+    ) {
+        let z = f.zoom;
+        let white = Color32::WHITE;
+
+        // 1. tiled background
+        if let Some(tex) = art.texture("background", z) {
+            let tile = 128.0 * WORLD_PER_PX;
+            let w0 = Pos::new(f.center.x - f.rect.width() / 2.0 / z, f.center.y - f.rect.height() / 2.0 / z);
+            let uv = Rect::from_min_max(
+                pos2(w0.x / tile, w0.y / tile),
+                pos2(w0.x / tile + f.rect.width() / z / tile, w0.y / tile + f.rect.height() / z / tile),
+            );
+            let mut m = Mesh::with_texture(tex);
+            m.add_rect_with_uv(f.rect, uv, Color32::from_gray(150));
+            painter.add(Shape::mesh(m));
+        }
+
+        // 2. backdrops (ascendancy art, central circle)
+        let mut back = Layer::default();
+        for b in backdrops {
+            let Some(s) = art.sprite(&b.atlas, &b.key, z) else { continue };
+            if !f.visible_around(b.center, s.size.x / 2.0) {
+                continue;
+            }
+            let tint = match &b.ascendancy {
+                Some(a) if alloc.ascendancy() != Some(a.as_str()) => Color32::from_gray(90),
+                _ => white,
+            };
+            if b.rotation == 0.0 {
+                back.sprite(s, f.to_screen(b.center), s.size * z, tint);
+            } else {
+                let (sin, cos) = b.rotation.sin_cos();
+                let h = s.size / 2.0;
+                let corner = |x: f32, y: f32| {
+                    f.to_screen(Pos::new(b.center.x + x * cos - y * sin, b.center.y + x * sin + y * cos))
+                };
+                let pts = [corner(-h.x, -h.y), corner(h.x, -h.y), corner(h.x, h.y), corner(-h.x, h.y)];
+                let uvs = [s.uv.left_top(), s.uv.right_top(), s.uv.right_bottom(), s.uv.left_bottom()];
+                back.quad(s.tex, pts, uvs, tint);
+            }
+        }
+        back.paint(painter);
+
+        // 3. mastery / group-centre patterns
+        let mut masteries = Layer::default();
+        for (i, others) in &self.masteries {
+            let n = tree.node(*i);
+            let k = &self.keys[*i as usize];
+            if !f.visible_around(n.pos, 300.0) {
+                continue;
+            }
+            let lit = others.iter().any(|&m| alloc.is_allocated(m));
+            let sprite = if lit {
+                k.effect_active.as_deref().and_then(|key| art.sprite("mastery-effect-active", key, z))
+            } else {
+                k.effect_inactive.as_deref().and_then(|key| art.sprite("mastery-effect-disabled", key, z))
+            };
+            if let Some(s) = sprite {
+                masteries.sprite(s, f.to_screen(n.pos), s.size * z, white);
+            }
+        }
+        masteries.paint(painter);
+
+        // 4. connectors
+        let mut lines = Layer::default();
+        let mut edges_drawn = 0;
+        for (e, bb) in tree.edges.iter().zip(&self.edge_bounds) {
+            if e.hidden || !f.visible(*bb) {
+                continue;
+            }
+            edges_drawn += 1;
+            let (aa, ab) = (alloc.is_allocated(e.a), alloc.is_allocated(e.b));
+            let (ma, mb) = (marks[e.a as usize], marks[e.b as usize]);
+            let (state, tint) = if ma == Mark::Refund || mb == Mark::Refund {
+                (2, Palette::REFUND)
+            } else if aa && ab {
+                (2, white)
+            } else if (ma == Mark::Path || aa) && (mb == Mark::Path || ab) {
+                (1, white)
+            } else {
+                (0, white)
+            };
+            let Some(strip) = art.sprite("line", LINE_KEYS[state], z) else { continue };
+            let half_w = strip.size.y / 2.0;
+            let (pa, pb) = (tree.node(e.a).pos, tree.node(e.b).pos);
+            match e.shape {
+                EdgeShape::Line => straight_line(&mut lines, f, strip, pa, pb, half_w, tint),
+                EdgeShape::Arc { center, radius, start, sweep } => {
+                    arc_line(&mut lines, f, strip, center, radius, start, sweep, half_w, tint)
+                }
+            }
+        }
+        lines.paint(painter);
+
+        // 5. nodes: icon, then frame
+        let mut icons = Layer::default();
+        let mut frames = Layer::default();
+        let mut nodes_drawn = 0;
+        let visible: Vec<NodeIdx> = self.visible_nodes(f).collect();
+        for i in visible {
+            let n = tree.node(i);
+            let kind = n.kind();
+            if kind == NodeKind::ClassStart {
+                continue;
+            }
+            nodes_drawn += 1;
+            let mark = marks[i as usize];
+            let allocated = alloc.is_allocated(i);
+            let state = if allocated || mark == Mark::Refund {
+                2
+            } else if mark == Mark::Path || alloc.is_pathable(tree, i) || self.hovered == Some(i) {
+                1
+            } else {
+                0
+            };
+            let tint = if mark == Mark::Refund { Palette::REFUND } else { white };
+            let c = f.to_screen(n.pos);
+
+            let k = &self.keys[i as usize];
+            let icon = if state > 0 {
+                k.icon_active.as_deref().and_then(|key| art.sprite("skills", key, z))
+            } else {
+                k.icon_inactive.as_deref().and_then(|key| art.sprite("skills-disabled", key, z))
+            };
+            if let Some(s) = icon {
+                icons.sprite(s, c, s.size * z, tint);
+            }
+            if let Some(s) = art.sprite("frame", &k.frames[state as usize], z) {
+                frames.sprite(s, c, s.size * z, tint);
+                self.radii[i as usize] = s.size.x * 0.42;
+            }
+        }
+        icons.paint(painter);
+        frames.paint(painter);
+
+        if let Some(h) = self.hovered {
+            let c = f.to_screen(tree.node(h).pos);
+            let r = self.radii[h as usize] * z;
+            painter.circle_stroke(c, r + 2.0, Stroke::new(2.0, Color32::from_white_alpha(180)));
+        }
+        self.stats.nodes = nodes_drawn;
+        self.stats.edges = edges_drawn;
+    }
+
+    fn paint_vector(&mut self, painter: &Painter, f: &Frame, tree: &PassiveTree, alloc: &Allocation, marks: &[Mark]) {
+        let px = |world: f32, min_px: f32| (world * f.zoom).max(min_px);
         let mut dim = Vec::new();
         let mut lit = Vec::new();
         let mut edges_drawn = 0;
         for (e, bb) in tree.edges.iter().zip(&self.edge_bounds) {
-            if bb[2] < vx0 || bb[0] > vx1 || bb[3] < vy0 || bb[1] > vy1 {
+            if e.hidden || !f.visible(*bb) {
                 continue;
             }
             edges_drawn += 1;
@@ -216,18 +515,14 @@ impl TreeView {
                 (Palette::EDGE, px(6.0, 1.0), &mut dim)
             };
             let stroke = Stroke::new(width, color);
-            let pa = self.to_screen(rect, tree.node(e.a).pos);
-            let pb = self.to_screen(rect, tree.node(e.b).pos);
+            let pa = f.to_screen(tree.node(e.a).pos);
+            let pb = f.to_screen(tree.node(e.b).pos);
             match e.shape {
                 EdgeShape::Line => bucket.push(Shape::line_segment([pa, pb], stroke)),
                 EdgeShape::Arc { center, radius, start, sweep } => {
-                    let screen_len = sweep.abs() * radius * self.zoom;
-                    let n = ((screen_len / 6.0) as usize).clamp(2, 64);
+                    let n = ((sweep.abs() * radius * f.zoom / 6.0) as usize).clamp(2, 64);
                     let pts = (0..=n)
-                        .map(|k| {
-                            let a = start + sweep * k as f32 / n as f32;
-                            self.to_screen(rect, point_on_circle(center, radius, a))
-                        })
+                        .map(|k| f.to_screen(point_on_circle(center, radius, start + sweep * k as f32 / n as f32)))
                         .collect();
                     bucket.push(Shape::line(pts, stroke));
                 }
@@ -238,14 +533,12 @@ impl TreeView {
 
         let mut nodes_drawn = 0;
         let mut shapes = Vec::new();
-        let env = AABB::from_corners([vx0, vy0], [vx1, vy1]);
-        for item in self.index.locate_in_envelope(env) {
-            let i = item.data;
+        for i in self.visible_nodes(f) {
             nodes_drawn += 1;
             let node = tree.node(i);
             let kind = node.kind();
-            let c = self.to_screen(rect, node.pos);
-            let r = px(self.radii[i as usize], 1.5);
+            let c = f.to_screen(node.pos);
+            let r = px(world_radius(kind) * 0.45, 1.5);
             let fill = match marks[i as usize] {
                 Mark::Path => Palette::PATH,
                 Mark::Refund => Palette::REFUND,
@@ -256,7 +549,9 @@ impl TreeView {
             };
             shapes.push(Shape::circle_filled(c, r, fill));
             let ring = match kind {
-                NodeKind::Notable | NodeKind::JewelSocket => Some(Color32::from_rgb(150, 130, 90)),
+                NodeKind::Notable | NodeKind::JewelSocket | NodeKind::AscendancyNotable => {
+                    Some(Color32::from_rgb(150, 130, 90))
+                }
                 NodeKind::Keystone | NodeKind::ClassStart => Some(Color32::from_rgb(200, 170, 110)),
                 _ => None,
             };
@@ -268,16 +563,95 @@ impl TreeView {
             }
         }
         painter.extend(shapes);
-
-        self.stats = DrawStats {
-            nodes: nodes_drawn,
-            edges: edges_drawn,
-            paint_ms: t0.elapsed().as_secs_f32() * 1000.0,
-        };
-        (response, event)
+        self.stats.nodes = nodes_drawn;
+        self.stats.edges = edges_drawn;
     }
+}
 
-    pub fn zoom(&self) -> f32 {
-        self.zoom
+/// Frame sprite for a node kind and state (0 unallocated, 1 can allocate, 2 allocated).
+fn frame_key(kind: NodeKind, blighted: bool, state: u8) -> String {
+    let triple = |base: &str| {
+        let s = ["Unallocated", "CanAllocate", "Allocated"][state as usize];
+        format!("frame:{base}{s}")
+    };
+    match kind {
+        NodeKind::Normal | NodeKind::Attribute => {
+            format!("frame:{}", ["PSSkillFrame", "PSSkillFrameHighlighted", "PSSkillFrameActive"][state as usize])
+        }
+        NodeKind::Notable if blighted => triple("BlightedNotableFrame"),
+        NodeKind::Notable => triple("NotableFrame"),
+        NodeKind::Keystone => triple("KeystoneFrame"),
+        NodeKind::JewelSocket => triple("JewelFrame"),
+        NodeKind::AscendancyNormal => triple("AscendancyFrameNormal"),
+        NodeKind::AscendancyNotable => triple("AscendancyFrameNotable"),
+        NodeKind::AscendancyStart => "frame:AscendancyStartNode".to_owned(),
+        NodeKind::ClassStart | NodeKind::Mastery => String::new(),
+    }
+}
+
+/// Textured straight connector. The strip texture is uniform along its
+/// length, so long lines are split into strip-length pieces.
+fn straight_line(layer: &mut Layer, f: &Frame, strip: Sprite, a: Pos, b: Pos, half_w: f32, tint: Color32) {
+    let len = a.dist(b);
+    if len < 1.0 {
+        return;
+    }
+    let (dx, dy) = ((b.x - a.x) / len, (b.y - a.y) / len);
+    let (nx, ny) = (-dy * half_w, dx * half_w);
+    let pieces = (len / strip.size.x).ceil().max(1.0) as usize;
+    for k in 0..pieces {
+        let t0 = len * k as f32 / pieces as f32;
+        let t1 = len * (k + 1) as f32 / pieces as f32;
+        let p0 = Pos::new(a.x + dx * t0, a.y + dy * t0);
+        let p1 = Pos::new(a.x + dx * t1, a.y + dy * t1);
+        let u1 = strip.uv.min.x + strip.uv.width() * ((t1 - t0) / strip.size.x);
+        let pts = [
+            f.to_screen(Pos::new(p0.x + nx, p0.y + ny)),
+            f.to_screen(Pos::new(p1.x + nx, p1.y + ny)),
+            f.to_screen(Pos::new(p1.x - nx, p1.y - ny)),
+            f.to_screen(Pos::new(p0.x - nx, p0.y - ny)),
+        ];
+        let uvs = [
+            pos2(strip.uv.min.x, strip.uv.min.y),
+            pos2(u1, strip.uv.min.y),
+            pos2(u1, strip.uv.max.y),
+            pos2(strip.uv.min.x, strip.uv.max.y),
+        ];
+        layer.quad(strip.tex, pts, uvs, tint);
+    }
+}
+
+/// Textured arc: a strip of quads following the circle, sampling the
+/// connector texture's cross-section (the orbit sprites share that profile).
+#[allow(clippy::too_many_arguments)]
+fn arc_line(
+    layer: &mut Layer,
+    f: &Frame,
+    strip: Sprite,
+    center: Pos,
+    radius: f32,
+    start: f32,
+    sweep: f32,
+    half_w: f32,
+    tint: Color32,
+) {
+    let screen_len = sweep.abs() * radius * f.zoom;
+    let n = ((screen_len / 8.0) as usize).clamp(2, 48);
+    let u = strip.uv.center().x;
+    let (inner, outer) = (radius - half_w, radius + half_w);
+    let mut prev: Option<(Pos2, Pos2)> = None;
+    for k in 0..=n {
+        let a = start + sweep * k as f32 / n as f32;
+        let pi = f.to_screen(point_on_circle(center, inner, a));
+        let po = f.to_screen(point_on_circle(center, outer, a));
+        if let Some((qi, qo)) = prev {
+            layer.quad(
+                strip.tex,
+                [qo, po, pi, qi],
+                [pos2(u, strip.uv.min.y), pos2(u, strip.uv.min.y), pos2(u, strip.uv.max.y), pos2(u, strip.uv.max.y)],
+                tint,
+            );
+        }
+        prev = Some((pi, po));
     }
 }
