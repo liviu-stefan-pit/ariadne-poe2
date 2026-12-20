@@ -46,7 +46,8 @@ impl Palette {
     pub const EDGE: Color32 = Color32::from_rgb(52, 54, 64);
     pub const EDGE_PATHABLE: Color32 = Color32::from_rgb(110, 112, 125);
     pub const HOVER: Color32 = Color32::WHITE;
-    pub const SEARCH: Color32 = Color32::from_rgb(255, 60, 200);
+    /// Search highlight: soft light green (#8FE3A8).
+    pub const SEARCH: [u8; 3] = [143, 227, 168];
 }
 
 /// Node radius in world units (vector style and hit testing).
@@ -561,7 +562,7 @@ impl TreeView {
         for &i in &look.rings {
             let p = tree.node(i).pos;
             if f.visible_around(p, 200.0) {
-                painter.circle_stroke(f.to_screen(p), self.radii[i as usize] * z + 5.0, Stroke::new(3.0, Palette::SEARCH));
+                search_glow(painter, f.to_screen(p), self.radii[i as usize] * z);
             }
         }
         if let Some(h) = self.hovered {
@@ -650,7 +651,7 @@ impl TreeView {
             };
             shapes.push(Shape::circle_filled(c, r, fill));
             if look.rings.binary_search(&i).is_ok() {
-                shapes.push(Shape::circle_stroke(c, r + 4.0, Stroke::new(3.0, Palette::SEARCH)));
+                search_glow(painter, c, r);
             }
             let ring = match kind {
                 NodeKind::Notable | NodeKind::JewelSocket | NodeKind::AscendancyNotable => {
@@ -670,6 +671,14 @@ impl TreeView {
         self.stats.nodes = nodes_drawn;
         self.stats.edges = edges_drawn;
     }
+}
+
+/// Soft green halo around a search hit: a wide faint ring plus a thin brighter one.
+fn search_glow(painter: &Painter, c: Pos2, r: f32) {
+    let [r8, g8, b8] = Palette::SEARCH;
+    let col = |a| Color32::from_rgba_unmultiplied(r8, g8, b8, a);
+    painter.circle_stroke(c, r + 6.0, Stroke::new(7.0, col(38)));
+    painter.circle_stroke(c, r + 3.0, Stroke::new(1.8, col(170)));
 }
 
 /// Frame sprite for a node kind and state (0 unallocated, 1 can allocate, 2 allocated).
