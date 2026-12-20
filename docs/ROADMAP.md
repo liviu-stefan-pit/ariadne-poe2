@@ -14,6 +14,21 @@ Research behind this: `reports/PoE2 passive tree data sources.md`.
   if it touches the UI, short note of what changed.
 - An Opus review pass on each package before it is merged.
 
+## Performance is the product
+
+Being much faster than the planner websites is the main reason Ariadne exists. Every package is held to this budget
+(release build, real 1.0 tree with GGG art, maximized window on a mid-range PC):
+
+- **Frame:** steady at the monitor's refresh rate (144 Hz target), frame CPU under 4 ms, tree painting under 1.5 ms,
+  whether zoomed out on the whole tree or zoomed in.
+- **Interaction:** hover, path preview, search and allocation respond within one frame. No hitch when panning.
+- **Startup:** window to fully drawn tree in under 1 second (warm), with the data and atlases loaded once.
+- **Memory:** under 300 MB.
+- **Rules:** no per-frame heap allocation in the paint loop, nothing per frame that is O(all nodes) when an index can
+  answer it, heavy work precomputed or cached. A package that regresses these numbers isn't done.
+- When plain egui shapes stop being enough, switch the tree to an `egui_wgpu` paint callback with instanced sprite quads
+  and a cached edge mesh. The crate layout already allows that.
+
 ## Model per kind of work
 
 | Kind of work | Model | Why |
