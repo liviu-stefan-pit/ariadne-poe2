@@ -249,11 +249,8 @@ impl StatsPanel {
         ui.toggle_value(&mut self.open, "Stats");
     }
 
-    /// The panel's contents; the caller provides the panel (see `PlannerApp::side_column`).
+    /// The panel's contents; the caller provides the panel and title (see `PlannerApp::side_column`).
     pub fn contents(&mut self, ui: &mut egui::Ui) {
-        if crate::panel_header(ui, "Stats") {
-            self.open = false;
-        }
         let set = match self.active {
             AllocMode::Global => "global tree".to_owned(),
             AllocMode::WeaponSet(k) => format!("global + weapon set {k}"),

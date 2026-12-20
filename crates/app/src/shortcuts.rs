@@ -43,6 +43,16 @@ pub const SECTIONS: &[(&str, &[(&str, &str)])] = &[
             ("Settings > Start fresh", "Defaults for build, filters, settings, camera"),
         ],
     ),
+    (
+        "Panels",
+        &[
+            (
+                "Drag a panel title",
+                "Swap Stats and Suggestions (or use the arrow)",
+            ),
+            ("Drag the divider", "Change how tall each panel is"),
+        ],
+    ),
     ("Help", &[("F1", "Show or close this window")]),
 ];
 
@@ -66,6 +76,8 @@ impl Shortcuts {
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
+            // The list is taller than a small app window.
+            .vscroll(true)
             .show(ctx, |ui| {
                 for (title, rows) in SECTIONS {
                     ui.strong(*title);

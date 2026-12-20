@@ -229,6 +229,10 @@ impl PlannerApp {
                 self.search.set_query(&self.tree, &self.search_index, "");
                 self.focus = crate::focus::Focus::new(&self.tree);
                 self.settings.node_suggestions = false;
+                self.settings.suggestions_on_top = false;
+                self.stats.open = false;
+                self.levelling = Default::default();
+                self.compare = Default::default();
                 if let Some(&(class, _)) = self.classes.first() {
                     self.set_class(class);
                 }
@@ -380,7 +384,12 @@ pub(crate) mod tests {
         assert!(app.alloc.is_allocated(n));
         assert!(app.apply(Command::UndoReset).is_err());
 
-        app.apply(Command::SetHidden { node: n, group: false, hidden: true }).unwrap();
+        app.apply(Command::SetHidden {
+            node: n,
+            group: false,
+            hidden: true,
+        })
+        .unwrap();
         app.apply(Command::SetShowHidden(true)).unwrap();
         app.settings.node_suggestions = true;
         app.apply(Command::StartFresh).unwrap();

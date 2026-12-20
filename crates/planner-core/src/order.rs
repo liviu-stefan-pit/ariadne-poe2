@@ -115,6 +115,27 @@ impl Order {
         &self.marks
     }
 
+    /// Rebuild a saved order. Nodes that are not allocated are dropped, allocated ones that
+    /// are missing are appended, and the result is always valid (see [`Self::sync`]).
+    pub fn restore(
+        tree: &PassiveTree,
+        alloc: &Allocation,
+        main: Vec<NodeIdx>,
+        asc: Vec<NodeIdx>,
+        mut marks: Vec<Breakpoint>,
+    ) -> Self {
+        marks.sort_by_key(|m| m.after);
+        let mut order = Self { main, asc, marks };
+        for track in [Track::Main, Track::Asc] {
+            let mut seen = vec![false; tree.nodes.len()];
+            order
+                .list_mut(track)
+                .retain(|&n| !std::mem::replace(&mut seen[n as usize], true));
+        }
+        order.sync(tree, alloc);
+        order
+    }
+
     /// Bring the order in line with `alloc`: drop refunded nodes, append new
     /// ones in path order, and repair anything a refund left out of order.
     pub fn sync(&mut self, tree: &PassiveTree, alloc: &Allocation) {

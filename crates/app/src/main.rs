@@ -155,15 +155,19 @@ mod native {
             eprintln!("warning: {w}");
         }
 
+        // Window size, position and panel sizes; eframe writes this file itself.
+        let layout = session::files::path().map(|p| p.with_extension("window.ron"));
         let options = eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
-                .with_title("Ariadne")
+                .with_title("Ariadne - PoE2")
                 // Fits a 1080p screen at 125% scaling, so `centered` works.
                 .with_inner_size([1280.0, 760.0])
                 .with_min_inner_size([800.0, 500.0]),
             renderer: eframe::Renderer::Wgpu,
-            // Open in the middle of the screen, not where Windows cascades it.
-            centered: true,
+            // First run: the middle of the screen, not where Windows cascades it. Later runs:
+            // where the window was (`centered` would override the saved position).
+            centered: !layout.as_ref().is_some_and(|p| p.exists()),
+            persistence_path: layout,
             ..Default::default()
         };
         let describe = source.describe();
@@ -283,6 +287,8 @@ struct PlannerApp {
     autosave: session::Autosave,
     /// Class and build from before the last Reset (one-step undo).
     reset_undo: Option<(u32, Allocation)>,
+    /// Side panel whose title is being dragged over the other one, this frame.
+    drop_hint: Option<Slot>,
     /// Agent control API (MCP); see `agent`.
     #[cfg(not(target_arch = "wasm32"))]
     agent: agent::Host,
@@ -356,6 +362,7 @@ impl PlannerApp {
             share: Default::default(),
             autosave: Default::default(),
             reset_undo: None,
+            drop_hint: None,
             #[cfg(not(target_arch = "wasm32"))]
             agent: Default::default(),
         }
@@ -532,22 +539,32 @@ impl PlannerApp {
                 ui.checkbox(&mut self.continuous, "Continuous repaint (benchmark)");
                 ui.separator();
             }
-            ui.label(RichText::new(&self.status).color(Color32::LIGHT_RED));
+            // A message takes the place of the data line; cut to fit, the full text on hover.
+            if !self.status.is_empty() {
+                ui.add(
+                    egui::Label::new(RichText::new(&self.status).color(Color32::LIGHT_RED))
+                        .truncate(),
+                );
+                return;
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let loading = if self.art.is_loading() {
                     " · loading art…"
                 } else {
                     ""
                 };
-                ui.label(
-                    RichText::new(format!(
-                        "{} · {} nodes · {} edges · built in {:.0} ms{loading}",
-                        self.source,
-                        self.tree.nodes.len(),
-                        self.tree.edges.len(),
-                        self.load_ms
-                    ))
-                    .weak(),
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!(
+                            "{} · {} nodes · {} edges · built in {:.0} ms{loading}",
+                            self.source,
+                            self.tree.nodes.len(),
+                            self.tree.edges.len(),
+                            self.load_ms
+                        ))
+                        .weak(),
+                    )
+                    .truncate(),
                 );
             });
         });
@@ -654,21 +671,26 @@ impl PlannerApp {
         }
     }
 
-    /// Stats and Suggestions share one column on the right: stacked, with a divider that can
-    /// be dragged, when both are open.
+    /// Stats and Suggestions share one column on the right. When both are open they are
+    /// stacked, with a divider that can be dragged; dragging a title onto the other panel (or
+    /// its arrow button) swaps them.
     fn side_column(&mut self, ui: &mut egui::Ui, cmds: &mut Vec<Command>) {
         const MIN_HEIGHT: f32 = 120.0;
         let (stats, suggest) = (self.stats.open, self.settings.node_suggestions);
         if !stats && !suggest {
             return;
         }
+        let flipped = self.settings.suggestions_on_top;
         egui::Panel::right("side_column")
             .default_size(340.0)
             .show(ui, |ui| {
-                let mut action = None;
+                let column = ui.max_rect();
+                // The Suggestions panel is the upper one if it is flipped or alone.
+                let upper_is_stats = stats && !(suggest && flipped);
+                let mut divider = column.bottom();
                 if stats && suggest {
                     let h = ui.available_height();
-                    egui::Panel::bottom("side_suggestions")
+                    divider = egui::Panel::bottom("side_lower")
                         .frame(egui::Frame::NONE.inner_margin(egui::Margin {
                             top: 8,
                             ..Default::default()
@@ -676,20 +698,64 @@ impl PlannerApp {
                         .resizable(true)
                         .default_size(h * 0.5)
                         .size_range(MIN_HEIGHT..=(h - MIN_HEIGHT).max(MIN_HEIGHT))
-                        .show(ui, |ui| action = self.suggest.contents(ui, &self.tree));
-                } else if suggest {
-                    action = self.suggest.contents(ui, &self.tree);
+                        .show(ui, |ui| {
+                            // Keep the height when the content is short.
+                            ui.set_min_height(ui.available_height());
+                            self.side_panel(ui, !upper_is_stats, Some(Slot::Lower), cmds)
+                        })
+                        .response
+                        .rect
+                        .top();
                 }
-                if stats {
-                    self.stats.contents(ui);
-                }
-                match action {
-                    Some(suggest::Action::Jump(n)) => cmds.push(Command::FocusNode(n)),
-                    Some(suggest::Action::Allocate(n)) => cmds.push(Command::Allocate(n)),
-                    Some(suggest::Action::Close) => self.settings.node_suggestions = false,
-                    None => {}
+                let slot = (stats && suggest).then_some(Slot::Upper);
+                self.side_panel(ui, upper_is_stats, slot, cmds);
+
+                // While a title is held over the other panel: show where it will land.
+                if let Some(slot) = self.drop_hint.take() {
+                    let target = match slot {
+                        Slot::Upper => column.with_min_y(divider),
+                        Slot::Lower => column.with_max_y(divider),
+                    };
+                    let color = ui.visuals().selection.bg_fill;
+                    ui.painter()
+                        .rect_filled(target, 4.0, color.gamma_multiply(0.25));
+                    ui.painter().rect_stroke(
+                        target,
+                        4.0,
+                        egui::Stroke::new(2.0, color),
+                        egui::StrokeKind::Inside,
+                    );
                 }
             });
+    }
+
+    /// One panel of the side column: Stats or Suggestions. `slot` is set when both are open.
+    fn side_panel(
+        &mut self,
+        ui: &mut egui::Ui,
+        is_stats: bool,
+        slot: Option<Slot>,
+        cmds: &mut Vec<Command>,
+    ) {
+        let title = if is_stats { "Stats" } else { "Suggestions" };
+        match panel_header(ui, title, slot) {
+            Some(Header::Close) if is_stats => self.stats.open = false,
+            Some(Header::Close) => self.settings.node_suggestions = false,
+            Some(Header::Swap) => {
+                self.settings.suggestions_on_top = !self.settings.suggestions_on_top;
+            }
+            Some(Header::OverOther) => self.drop_hint = slot,
+            None => {}
+        }
+        if is_stats {
+            self.stats.contents(ui);
+            return;
+        }
+        match self.suggest.contents(ui, &self.tree) {
+            Some(suggest::Action::Jump(n)) => cmds.push(Command::FocusNode(n)),
+            Some(suggest::Action::Allocate(n)) => cmds.push(Command::Allocate(n)),
+            None => {}
+        }
     }
 
     /// Node to show a tooltip for: none while the node menu is open, as it would cover the menu.
@@ -859,11 +925,17 @@ impl eframe::App for PlannerApp {
         });
         self.act_all(ctx, &mut cmds);
         #[cfg(not(target_arch = "wasm32"))]
-        let fresh = self.settings.window(ctx, |ui| self.agent.settings_ui(ui));
+        let action = self
+            .settings
+            .window(ctx, self.autosave.other_label(), |ui| {
+                self.agent.settings_ui(ui)
+            });
         #[cfg(target_arch = "wasm32")]
-        let fresh = self.settings.window(ctx, |_| {});
-        if fresh {
-            cmds.push(Command::StartFresh);
+        let action = self.settings.window(ctx, None, |_| {});
+        match action {
+            Some(settings::Action::StartFresh) => cmds.push(Command::StartFresh),
+            Some(settings::Action::SwitchToOther) => self.switch_to_other(),
+            None => {}
         }
         if !ctx.egui_wants_keyboard_input()
             && self.reset_undo.is_some()
@@ -984,14 +1056,83 @@ impl eframe::App for PlannerApp {
     }
 }
 
-/// Title row of a side panel; true when its close button was clicked.
-fn panel_header(ui: &mut egui::Ui, title: &str) -> bool {
+/// Place of a panel in the stacked side column.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Slot {
+    Upper,
+    Lower,
+}
+
+/// What happened in a side panel's title row.
+enum Header {
+    Close,
+    /// Trade places with the other stacked panel.
+    Swap,
+    /// The title is being dragged and is over the other panel.
+    OverOther,
+}
+
+/// Small arrow button that moves a stacked panel to the other place. The arrow is painted: the
+/// built-in fonts have no arrow glyph (it drew as an empty box).
+fn move_button(ui: &mut egui::Ui, slot: Slot) -> egui::Response {
+    let (hint, dir) = match slot {
+        Slot::Upper => ("Move down", 1.0),
+        Slot::Lower => ("Move up", -1.0),
+    };
+    // Invisible text gives it the same size as the close button.
+    let r = ui.small_button(RichText::new("x").color(Color32::TRANSPARENT));
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, hint));
+    let c = r.rect.center();
+    ui.painter().add(egui::Shape::convex_polygon(
+        vec![
+            c + egui::vec2(-4.0, -2.5 * dir),
+            c + egui::vec2(4.0, -2.5 * dir),
+            c + egui::vec2(0.0, 3.5 * dir),
+        ],
+        ui.style().interact(&r).text_color(),
+        egui::Stroke::NONE,
+    ));
+    r.on_hover_text(hint)
+}
+
+/// Title row of a side panel. In a stack (`slot`) the title can be dragged onto the other panel.
+fn panel_header(ui: &mut egui::Ui, title: &str, slot: Option<Slot>) -> Option<Header> {
+    let panel = ui.available_rect_before_wrap();
     ui.horizontal(|ui| {
-        ui.heading(title);
+        let mut action = None;
+        let heading = egui::Label::new(RichText::new(title).heading());
+        if let Some(slot) = slot {
+            let r = ui
+                .add(heading.selectable(false).sense(egui::Sense::drag()))
+                .on_hover_cursor(egui::CursorIcon::Grab)
+                .on_hover_text("Drag onto the other panel to swap them");
+            let over = r.interact_pointer_pos().is_some_and(|p| {
+                panel.x_range().contains(p.x)
+                    && match slot {
+                        Slot::Upper => p.y > panel.bottom(),
+                        Slot::Lower => p.y < panel.top(),
+                    }
+            });
+            if r.dragged() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            }
+            if over && r.drag_stopped() {
+                action = Some(Header::Swap);
+            } else if over && r.dragged() {
+                action = Some(Header::OverOther);
+            }
+        } else {
+            ui.add(heading);
+        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.small_button("x").on_hover_text("Close").clicked()
-        })
-        .inner
+            if ui.small_button("x").on_hover_text("Close").clicked() {
+                action = Some(Header::Close);
+            }
+            if slot.is_some_and(|slot| move_button(ui, slot).clicked()) {
+                action = Some(Header::Swap);
+            }
+        });
+        action
     })
     .inner
 }
@@ -1020,7 +1161,10 @@ mod tests {
 
     fn frame(app: &mut PlannerApp, ctx: &egui::Context, events: Vec<Ev>) {
         let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(1600.0, 900.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                Pos2::ZERO,
+                egui::vec2(1600.0, 900.0),
+            )),
             events,
             ..Default::default()
         };
@@ -1032,7 +1176,16 @@ mod tests {
     fn click(app: &mut PlannerApp, ctx: &egui::Context, pos: Pos2, button: PointerButton) {
         for pressed in [true, false] {
             let modifiers = egui::Modifiers::NONE;
-            frame(app, ctx, vec![Ev::PointerButton { pos, button, pressed, modifiers }]);
+            frame(
+                app,
+                ctx,
+                vec![Ev::PointerButton {
+                    pos,
+                    button,
+                    pressed,
+                    modifiers,
+                }],
+            );
         }
         frame(app, ctx, vec![]);
     }
@@ -1051,7 +1204,11 @@ mod tests {
         app.view.set_camera(p.x, p.y, 0.5);
         let mut at = None;
         for y in (300..600).step_by(5) {
-            frame(&mut app, &ctx, vec![Ev::PointerMoved(pos2(800.0, y as f32))]);
+            frame(
+                &mut app,
+                &ctx,
+                vec![Ev::PointerMoved(pos2(800.0, y as f32))],
+            );
             if app.view.hovered == Some(n) {
                 at = Some(pos2(800.0, y as f32));
                 break;
@@ -1086,7 +1243,12 @@ mod tests {
         let mut closed = Vec::new();
         for y in (70..890).step_by(8) {
             let before = (app.stats.open, app.settings.node_suggestions);
-            click(&mut app, &ctx, pos2(1580.0, y as f32), PointerButton::Primary);
+            click(
+                &mut app,
+                &ctx,
+                pos2(1580.0, y as f32),
+                PointerButton::Primary,
+            );
             let now = (app.stats.open, app.settings.node_suggestions);
             if now != before {
                 closed.push(now);
@@ -1097,5 +1259,57 @@ mod tests {
         }
         closed.dedup();
         assert_eq!(closed, [(false, true), (true, false)]);
+    }
+
+    /// Dragging a title onto the other panel swaps them; dropping it elsewhere does not.
+    #[test]
+    fn stacked_panels_swap_by_dragging_the_title() {
+        let tree = PassiveTree::build(tree_data::synthetic::generate(&Default::default()));
+        let mut app = PlannerApp::new(tree, Art::empty(), String::new(), 0.0);
+        let ctx = egui::Context::default();
+        app.stats.open = true;
+        app.settings.node_suggestions = true;
+        for _ in 0..3 {
+            frame(&mut app, &ctx, vec![]);
+        }
+        let button = |pos, pressed| Ev::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let drag = |app: &mut PlannerApp, from: Pos2, to: Pos2| {
+            frame(app, &ctx, vec![Ev::PointerMoved(from)]);
+            frame(app, &ctx, vec![button(from, true)]);
+            for t in [0.3, 0.7, 1.0] {
+                frame(app, &ctx, vec![Ev::PointerMoved(from.lerp(to, t))]);
+            }
+            frame(app, &ctx, vec![button(to, false)]);
+            frame(app, &ctx, vec![]);
+        };
+        // The upper title is somewhere below the toolbar, at the column's left edge.
+        let left = 1600.0 - 330.0;
+        let title = (40..200)
+            .step_by(4)
+            .map(|y| pos2(left, y as f32))
+            .find(|&p| {
+                drag(&mut app, p, pos2(1500.0, 850.0));
+                app.settings.suggestions_on_top
+            })
+            .expect("dragging the upper title down swaps the panels");
+        // Dropped on the tree or inside its own panel: nothing changes.
+        drag(&mut app, title, pos2(600.0, 850.0));
+        drag(&mut app, title, pos2(1500.0, 250.0));
+        assert!(app.settings.suggestions_on_top);
+        // The panel now on top can be dragged back down. Just below the middle is enough: the
+        // divider stays there even though Stats, now the lower panel, is nearly empty.
+        drag(&mut app, title, pos2(1500.0, 600.0));
+        assert!(!app.settings.suggestions_on_top);
+        // The lower panel's arrow button, next to its close button, swaps them too.
+        let swapped = (300..600).step_by(4).any(|y| {
+            click(&mut app, &ctx, pos2(1538.0, y as f32), PointerButton::Primary);
+            app.settings.suggestions_on_top
+        });
+        assert!(swapped);
     }
 }

@@ -32,6 +32,8 @@ pub struct Compare {
     /// `alloc_version` the cached diff was computed for; `u64::MAX` = stale.
     diff_for: u64,
     scope: Scope,
+    /// Bumped when the target changes (autosave watches it).
+    rev: u64,
 }
 
 impl Default for Compare {
@@ -45,11 +47,33 @@ impl Default for Compare {
             diff: None,
             diff_for: u64::MAX,
             scope: Scope::All,
+            rev: 0,
         }
     }
 }
 
 impl Compare {
+    /// The target build and its name, for the autosave.
+    pub fn target(&self) -> Option<(&Allocation, &str)> {
+        self.target.as_ref().map(|t| (t, self.target_name.as_str()))
+    }
+
+    /// Bring back a saved panel.
+    pub fn load(&mut self, open: bool, target: Option<(Allocation, String)>) {
+        let (target, target_name) = target.unzip();
+        *self = Self {
+            open,
+            target,
+            target_name: target_name.unwrap_or_default(),
+            ..Self::default()
+        };
+    }
+
+    /// Changes whenever the panel is opened, closed or given another target.
+    pub fn fingerprint(&self) -> (bool, u64) {
+        (self.open, self.rev)
+    }
+
     pub fn toggle(&mut self, ui: &mut egui::Ui) {
         ui.toggle_value(&mut self.open, "Compare");
     }
@@ -93,6 +117,7 @@ impl Compare {
                             Ok((a, skipped)) => {
                                 self.target = Some(a);
                                 self.target_name = "PoB code".into();
+                                self.rev += 1;
                                 self.message = if skipped > 0 {
                                     format!("{skipped} nodes could not be placed")
                                 } else {
@@ -110,12 +135,14 @@ impl Compare {
                     {
                         self.target = Some(alloc.clone());
                         self.target_name = "snapshot".into();
+                        self.rev += 1;
                         self.message.clear();
                         self.diff_for = u64::MAX;
                     }
                     if self.target.is_some() && ui.button("Clear").clicked() {
                         self.target = None;
                         self.diff = None;
+                        self.rev += 1;
                     }
                 });
                 if !self.message.is_empty() {

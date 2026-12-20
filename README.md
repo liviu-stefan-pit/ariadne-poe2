@@ -16,10 +16,13 @@ Download `Ariadne-Setup-<version>.exe` from the **Releases** page and run it. It
   See `docs/agent-api.md`.
 - **Launch Ariadne** on the last page.
 
-Your work is saved automatically: the build, hidden nodes, filters, settings and camera live in
-`%APPDATA%\Ariadne\session.json` (written about a second after each change and when you close the app) and come
-back the next time you open Ariadne, also after a reinstall. Delete the file to start fresh. If two copies of Ariadne
-run at once, the last one to save wins. "Allow agent control" and the search text are never saved.
+Your work is saved automatically: the build, levelling order, Compare target, hidden nodes, filters, open panels,
+settings and camera live in `%APPDATA%\Ariadne\session.json` (written about a second after a change, at most three
+while you keep changing things, and when you close the app) and come back the next time you open Ariadne, also after a
+crash or a reinstall. Window and panel sizes are kept next to it. Use Settings > Start fresh to clear everything.
+
+If the file is ever damaged, the backup from the last good start is used. If two Ariadne windows save different builds,
+both are kept: Settings offers to switch to the other one. "Allow agent control" and the search text are never saved.
 
 Uninstall from Windows Settings > Apps. It removes the program, shortcuts and the Claude Code registration, and asks
 whether to also delete the downloaded tree data in `%LOCALAPPDATA%\Ariadne`.

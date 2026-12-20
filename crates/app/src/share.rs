@@ -399,9 +399,9 @@ type Fetching = std::sync::mpsc::Receiver<Result<String, String>>;
 
 pub struct Share {
     pub open: bool,
-    name: String,
+    pub name: String,
     input: String,
-    scheme: WeaponSetScheme,
+    pub scheme: WeaponSetScheme,
     message: String,
     error: bool,
     ids: Option<IdMap>,

@@ -20,8 +20,6 @@ pub enum Action {
     Jump(NodeIdx),
     /// Allocate the node's path.
     Allocate(NodeIdx),
-    /// Close the panel.
-    Close,
 }
 
 #[derive(Default)]
@@ -70,13 +68,10 @@ impl Suggest {
         suggest(tree, alloc, scorer, count)
     }
 
-    /// The panel's contents; the caller provides the panel (see `PlannerApp::side_column`).
+    /// The panel's contents; the caller provides the panel and title (see `PlannerApp::side_column`).
     pub fn contents(&mut self, ui: &mut egui::Ui, tree: &PassiveTree) -> Option<Action> {
         self.hovered = None;
         let mut action = None;
-        if crate::panel_header(ui, "Suggestions") {
-            action = Some(Action::Close);
-        }
         egui::ScrollArea::vertical()
             .id_salt("suggestions")
             .auto_shrink(false)

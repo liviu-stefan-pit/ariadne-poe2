@@ -179,7 +179,7 @@ pub fn run_window(dest: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
     };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Ariadne")
+            .with_title("Ariadne - PoE2")
             .with_inner_size([520.0, 180.0])
             .with_resizable(false),
         ..Default::default()

@@ -84,7 +84,7 @@ pub struct Focus {
     rule_flags: Vec<u8>,
     /// Per node: which rule scope it belongs to (0 = never matched).
     kind_bit: Vec<u8>,
-    panel_open: bool,
+    pub panel_open: bool,
     message: String,
     preset_name: String,
     load_path: String,
@@ -298,7 +298,11 @@ impl Focus {
 
     /// Load saved filters (session restore). Returns how many hidden nodes no longer exist.
     pub fn import(&mut self, tree: &PassiveTree, index: &SearchIndex, p: &Preset) -> usize {
-        let missing = p.hidden.iter().filter(|&&id| tree.idx_of(id).is_none()).count();
+        let missing = p
+            .hidden
+            .iter()
+            .filter(|&&id| tree.idx_of(id).is_none())
+            .count();
         self.apply_preset(tree, index, p);
         self.message.clear();
         missing

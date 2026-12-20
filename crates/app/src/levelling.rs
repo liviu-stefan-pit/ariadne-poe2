@@ -11,16 +11,33 @@ use std::sync::Arc;
 use egui::epaint::Galley;
 use egui::{Color32, FontId, Painter, Pos2, Rect, RichText, Stroke, Ui, vec2};
 use planner_core::Allocation;
-use planner_core::order::{Order, Track};
+use planner_core::order::{Breakpoint, Order, Track};
+use serde::{Deserialize, Serialize};
 use tree_data::{NodeIdx, PassiveTree, Pos};
 
 /// Badges are only drawn at least this zoomed in (pixels per world unit).
 const MIN_ZOOM: f32 = 0.18;
 const ACCENT: Color32 = Color32::from_rgb(143, 227, 168);
 
+/// What the autosave keeps (see `session`). Nodes are GGG node ids.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct SavedLevelling {
+    pub open: bool,
+    pub order: Vec<u32>,
+    pub ascendancy_order: Vec<u32>,
+    /// (level, how many nodes are taken by then).
+    pub markers: Vec<(u8, usize)>,
+    pub follow: bool,
+    pub taken: usize,
+    pub ahead: usize,
+}
+
 pub struct Levelling {
     pub open: bool,
     order: Order,
+    /// Bumped when the user edits the order or its markers (autosave watches it).
+    rev: u64,
     synced: u64,
     /// Click-sequencing: the next free slot per track, while active.
     sequencing: Option<[usize; 2]>,
@@ -39,6 +56,7 @@ impl Default for Levelling {
         Self {
             open: false,
             order: Order::default(),
+            rev: 0,
             synced: u64::MAX,
             sequencing: None,
             follow: false,
@@ -65,6 +83,65 @@ impl Levelling {
             .intervals()
             .map(|(n, iv)| (tree.node(n).id, iv))
             .collect()
+    }
+
+    pub fn save(&self, tree: &PassiveTree) -> SavedLevelling {
+        let ids = |t| {
+            self.order
+                .nodes(t)
+                .iter()
+                .map(|&n| tree.node(n).id)
+                .collect()
+        };
+        SavedLevelling {
+            open: self.open,
+            order: ids(Track::Main),
+            ascendancy_order: ids(Track::Asc),
+            markers: self
+                .order
+                .breakpoints()
+                .iter()
+                .map(|b| (b.level, b.after))
+                .collect(),
+            follow: self.follow,
+            taken: self.taken,
+            ahead: self.ahead,
+        }
+    }
+
+    /// Bring back a saved order for the (already restored) allocation.
+    pub fn load(&mut self, tree: &PassiveTree, alloc: &Allocation, s: &SavedLevelling) {
+        let nodes = |ids: &[u32]| ids.iter().filter_map(|&id| tree.idx_of(id)).collect();
+        let marks = s
+            .markers
+            .iter()
+            .map(|&(level, after)| Breakpoint { level, after })
+            .collect();
+        let order = Order::restore(
+            tree,
+            alloc,
+            nodes(&s.order),
+            nodes(&s.ascendancy_order),
+            marks,
+        );
+        let fresh = Self::default();
+        *self = Self {
+            open: s.open,
+            follow: s.follow,
+            taken: s.taken.min(order.nodes(Track::Main).len()),
+            ahead: if s.ahead == 0 {
+                fresh.ahead
+            } else {
+                s.ahead.min(12)
+            },
+            order,
+            ..fresh
+        };
+    }
+
+    /// Changes whenever something [`Self::save`] keeps was changed in this panel.
+    pub fn fingerprint(&self) -> (bool, bool, usize, usize, u64) {
+        (self.open, self.follow, self.taken, self.ahead, self.rev)
     }
 
     /// Follow the allocation; cheap when nothing changed.
@@ -99,6 +176,7 @@ impl Levelling {
         };
         let placed = self.order.place(tree, alloc, track, n, next[slot(track)]);
         next[slot(track)] += placed;
+        self.rev += 1;
         self.sequencing = Some(next);
         self.badges_dirty = true;
         true
@@ -142,6 +220,7 @@ impl Levelling {
                             .last()
                             .map_or(10, |b| b.level.saturating_add(5).min(100));
                         self.order.add_breakpoint(after, level);
+                        self.rev += 1;
                     }
                 });
                 ui.horizontal(|ui| {
@@ -230,14 +309,17 @@ impl Levelling {
         }
         if let Some((m, lv)) = level_edit {
             self.order.set_level(m, lv);
+            self.rev += 1;
         }
         if let Some(m) = remove {
             self.order.remove_breakpoint(m);
+            self.rev += 1;
         }
         if let Some((from, to)) = moved {
             if self.order.move_to(tree, alloc, track, from, to) {
                 self.status.clear();
                 self.badges_dirty = true;
+                self.rev += 1;
             } else {
                 self.status = "Can't move a node before its connection".into();
             }
