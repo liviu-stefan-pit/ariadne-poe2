@@ -36,11 +36,11 @@ first, and to keep their answer for the reviewers. Without it, the Store may rej
    | Package/Identity/Publisher (starts with `CN=`) | `publisher` |
    | Package/Properties/PublisherDisplayName | `publisherDisplayName` |
 
-### 4. Put the privacy policy online (You)
+### 4. Privacy policy link (done)
 
-The listing needs a public link to it, and this repository is private, so a link into it does not work. The text is ready
-in [privacy.md](privacy.md). Easiest: paste it into a **public** gist at <https://gist.github.com>. Its contact line points
-to this repository's issues, which others can't open while it is private: replace it with a contact you want to be public.
+The repository is public, so use this link in the listing:
+<https://github.com/liviu-stefan-pit/ariadne-poe2/blob/main/docs/privacy.md>. Its contact line points to the repository's
+issues page, which anyone with a GitHub account can use.
 
 ## Part 2: build and test the package
 
