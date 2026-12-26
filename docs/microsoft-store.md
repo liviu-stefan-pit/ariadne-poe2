@@ -64,13 +64,27 @@ to this repository's issues, which others can't open while it is private: replac
    ```
 
    Start Ariadne from the Start menu. Check that it downloads the tree, that a build is still there after a restart, and
-   that Settings > Copy Claude Code command gives a command with `ariadne.exe` in it. Then remove it:
+   that Settings > Copy Claude Code command gives a command with `ariadne.exe` in it.
+4. While it is still installed, run Microsoft's certification check from a PowerShell window opened **as administrator**
+   (about a minute, the app opens and closes by itself):
+
+   ```powershell
+   & "C:\Program Files (x86)\Windows Kits\10\App Certification Kit\appcert.exe" test -packagefullname (Get-AppxPackage *Ariadne*).PackageFullName -reportoutputpath "$env:TEMP\ariadne-cert.xml"
+   ```
+
+   `OVERALL_RESULT` in the report must be `PASS`. The optional test "Blocked executables" fails, because Ariadne can start
+   other programs (its own download window, the web browser). That does not change the overall result.
+5. Remove the test copy, then switch Developer Mode off:
 
    ```powershell
    Get-AppxPackage *Ariadne* | Remove-AppxPackage
    ```
 
-4. Run **Windows App Cert Kit** (Start menu) on the `.msix`. Fix anything marked failed.
+Last done on 26 December 2026 with package 1.1.0.0: first-launch download, restart, `ariadne.exe`, the crash test and the
+certification check all passed.
+
+**Good to know:** on a PC that never had Ariadne, the Store version keeps builds and tree data in Windows' private storage
+for the app. Uninstalling it deletes them, so export a build first to keep it.
 
 ## Part 3: fill in the submission (You)
 

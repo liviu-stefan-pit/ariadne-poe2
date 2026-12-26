@@ -7,7 +7,8 @@ Ariadne is a free desktop planner for Path of Exile 2. It has no accounts, no ad
 
 **What stays on your computer.** Your builds, settings and the downloaded tree data are stored only in your Windows user
 folder (`%APPDATA%\Ariadne` and `%LOCALAPPDATA%\Ariadne`). Delete those folders, or use Settings > Start fresh, to remove
-them.
+them. The Microsoft Store version may keep them in Windows' private storage for the app instead, which Windows deletes when
+you uninstall Ariadne.
 
 **When Ariadne goes online.**
 
