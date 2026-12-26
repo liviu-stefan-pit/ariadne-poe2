@@ -499,6 +499,7 @@ impl Share {
         let mut open = self.open;
         egui::Window::new("Share builds")
             .open(&mut open)
+            .constrain_to(crate::theme::below_toolbar(ctx))
             .default_width(460.0)
             .show(ctx, |ui| {
                 if let Some(i) = self.body(ui, ctx, tree, alloc) {

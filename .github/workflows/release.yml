@@ -16,6 +16,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build
         run: cargo build --release -p app
+      - name: Check that the exe runs on a clean PC
+        shell: pwsh
+        run: ./tools/check-exe.ps1 target/release/poe2-planner.exe
       - name: Package
         shell: pwsh
         run: |
@@ -50,6 +53,15 @@ jobs:
           & $iscc "/DAppVersion=$version" "/DExeSource=$PWD\target\release\poe2-planner.exe" installer\ariadne.iss
           if ($LASTEXITCODE -ne 0) { throw 'iscc failed' }
           "SETUP=dist/Ariadne-Setup-$version.exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: Build Microsoft Store package
+        shell: pwsh
+        run: ./tools/build-msix.ps1 -SkipBuild -Version ("${{ github.ref_name }}".TrimStart('v'))
+      # Not a release file: an unsigned package is only useful for uploading to the Store.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: microsoft-store-msix
+          path: dist/*.msix
+          if-no-files-found: error
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:

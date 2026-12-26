@@ -16,9 +16,11 @@ const file = join(dir, "session.json");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const saved = (f = file) => JSON.parse(readFileSync(f, "utf8"));
 
+let starts = 0;
 async function start() {
-  // Its own link name: never drive an Ariadne window the user has open.
-  const env = { ...process.env, ARIADNE_SESSION_FILE: file, ARIADNE_AGENT_LINK: `crash-${process.pid}` };
+  // Its own link name for every start: never drive an Ariadne window the user has open, and
+  // let part 5 open two real windows (with a shared name the second would drive the first).
+  const env = { ...process.env, ARIADNE_SESSION_FILE: file, ARIADNE_AGENT_LINK: `crash-${process.pid}-${starts++}` };
   const app = spawn(exe, ["--mcp"], { stdio: ["pipe", "pipe", "ignore"], env });
   const waiting = new Map();
   let id = 1;

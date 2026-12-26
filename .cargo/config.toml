@@ -1,0 +1,4 @@
+# Link the C++ runtime into the exe: without this Ariadne needs VCRUNTIME140.dll, which a clean
+# Windows PC does not have, and it would not start there.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

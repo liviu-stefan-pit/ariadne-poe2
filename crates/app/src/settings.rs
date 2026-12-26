@@ -2,9 +2,14 @@
 //!
 //! `node_suggestions` and `agent_off` are saved with the session (see `session.rs`).
 
+/// Shown at the bottom of the window. The Store listing and `docs/privacy.md` say the same.
+const ABOUT: &str = "This product isn't affiliated with or endorsed by Grinding Gear Games in any way.\n\
+    Your builds stay on this computer. Ariadne goes online only to download the tree data from \
+    GitHub on first launch and to open a build link you paste.";
+
 #[derive(Default)]
 pub struct Settings {
-    open: bool,
+    pub open: bool,
     /// Optional node suggestions (package O), toggled from the toolbar. Off by default.
     pub node_suggestions: bool,
     /// Suggestions above Stats when both are open.
@@ -39,6 +44,7 @@ impl Settings {
         let mut action = None;
         egui::Window::new("Settings")
             .open(&mut open)
+            .constrain_to(crate::theme::below_toolbar(ctx))
             .collapsible(false)
             .resizable(false)
             .show(ctx, |ui| {
@@ -87,6 +93,9 @@ impl Settings {
                 {
                     self.confirm_fresh = true;
                 }
+                ui.separator();
+                ui.strong(concat!("Ariadne ", env!("CARGO_PKG_VERSION")));
+                ui.label(egui::RichText::new(ABOUT).small());
             });
         self.open = open;
         action

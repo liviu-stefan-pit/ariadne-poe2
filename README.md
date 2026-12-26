@@ -30,6 +30,8 @@ whether to also delete the downloaded tree data in `%LOCALAPPDATA%\Ariadne`.
 To build the installer yourself: `winget install --id JRSoftware.InnoSetup -e --silent`, then
 `powershell -File tools/build-installer.ps1` (output: `dist/Ariadne-Setup-<version>.exe`).
 
+To build the Microsoft Store package: `powershell -File tools/build-msix.ps1` (see `docs/microsoft-store.md`).
+
 ## Download
 
 Grab `Ariadne-<version>-windows-x64.zip` from the repository's **Releases** page, unzip it and run `Ariadne.exe`.

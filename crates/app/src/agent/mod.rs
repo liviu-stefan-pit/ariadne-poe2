@@ -353,9 +353,16 @@ impl Host {
         }
         if self.link.is_some() {
             ui.label(small(
-                "Claude Code reaches this window through its \"ariadne\" connection, which the \
-                 installer adds. Nothing else to set up.",
+                "Claude Code reaches this window through its \"ariadne\" connection. The installer \
+                 can add it; the Microsoft Store version cannot, so paste this in a terminal once:",
             ));
+            if ui.button("Copy Claude Code command").clicked() {
+                ui.ctx().copy_text(stdio_command());
+                self.notice = "Command copied. Now paste it into a terminal.";
+            }
+            if !self.notice.is_empty() && self.http.is_none() {
+                ui.colored_label(egui::Color32::LIGHT_GREEN, self.notice);
+            }
         } else if self.link_on && self.link_error.is_empty() {
             ui.label(small("The agent link is switched off for this run."));
         }
@@ -429,6 +436,16 @@ impl Host {
 
 fn http_url(port: u16) -> String {
     format!("http://127.0.0.1:{port}/mcp")
+}
+
+/// Registers `--mcp` with Claude Code for every folder, as the installer does.
+fn stdio_command() -> String {
+    // A Store install lives in a folder that changes with every update; its alias does not.
+    let exe = std::env::current_exe()
+        .ok()
+        .filter(|p| !p.components().any(|c| c.as_os_str() == "WindowsApps"))
+        .map_or("ariadne.exe".into(), |p| p.display().to_string());
+    format!("claude mcp add --scope user ariadne -- \"{exe}\" --mcp")
 }
 
 /// Registers the HTTP endpoint with Claude Code for every folder. Not named "ariadne": the

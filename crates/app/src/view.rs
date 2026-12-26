@@ -462,7 +462,20 @@ impl TreeView {
             let reach = self.radii[i as usize].max(7.0 / self.zoom);
             (dist <= reach).then_some(i)
         });
-        let (alt, shift) = ui.input(|i| (i.modifiers.alt, i.modifiers.shift));
+        // The keys held at the click itself: by the time the frame is drawn, a quick Alt+click
+        // may already have let go of Alt, and it would allocate instead of hide.
+        let (alt, shift) = ui.input(|i| {
+            let at_click = i.events.iter().rev().find_map(|e| match e {
+                egui::Event::PointerButton {
+                    pressed: false,
+                    modifiers,
+                    ..
+                } => Some(*modifiers),
+                _ => None,
+            });
+            let m = at_click.unwrap_or(i.modifiers);
+            (m.alt, m.shift)
+        });
         let event = match self.hovered {
             Some(n) if response.clicked() && alt => Some(Event::Hide(n, shift)),
             Some(n) if response.clicked() => Some(Event::Allocate(n)),

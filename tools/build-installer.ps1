@@ -14,6 +14,7 @@ if (-not $iscc) { throw 'Inno Setup not found. Install: winget install --id JRSo
 
 cargo build -p app --release
 if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
+& "$PSScriptRoot\check-exe.ps1" target\release\poe2-planner.exe
 
 & $iscc "/DAppVersion=$version" "/DExeSource=$root\target\release\poe2-planner.exe" "$root\installer\ariadne.iss"
 if ($LASTEXITCODE -ne 0) { throw 'iscc failed' }

@@ -124,6 +124,8 @@ Whichever lands second rebases.
 - **R Windows app in the Microsoft Store**: package as MSIX (the Store signs it, so users get no unknown-publisher
   warnings). Needs the user's Microsoft Partner Center account; the build/packaging step can be automated in CI.
   Store listing must carry the GGG non-affiliation notice and no GGG logos.
+  - **Status: package built** by `tools/build-msix.ps1`. Left: the owner's account, name and listing. Steps and listing
+    text: [microsoft-store.md](microsoft-store.md).
 
 ## Open questions for later
 

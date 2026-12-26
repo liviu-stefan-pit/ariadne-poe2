@@ -77,6 +77,7 @@ impl Shortcuts {
         let mut open = self.open;
         egui::Window::new("Shortcuts")
             .open(&mut open)
+            .constrain_to(crate::theme::below_toolbar(ctx))
             .collapsible(false)
             .resizable(false)
             // The list is taller than a small app window.

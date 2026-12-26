@@ -9,7 +9,6 @@ use egui::{Color32, Pos2, Rect, RichText, Stroke};
 use planner_core::Allocation;
 use planner_core::suggest::{HeuristicScorer, Suggestions, suggest};
 use tree_data::{NodeIdx, PassiveTree};
-use web_time::Instant;
 
 use crate::view::{Palette, TreeView};
 
@@ -30,7 +29,6 @@ pub struct Suggest {
     result: Suggestions,
     /// Allocation version the result was computed for.
     for_version: Option<u64>,
-    ms: f32,
     hovered: Option<NodeIdx>,
 }
 
@@ -50,12 +48,10 @@ impl Suggest {
         if self.for_version == Some(version) {
             return;
         }
-        let t0 = Instant::now();
         let scorer = self
             .scorer
             .get_or_insert_with(|| HeuristicScorer::new(tree));
         self.result = suggest(tree, alloc, scorer, SHOWN);
-        self.ms = t0.elapsed().as_secs_f32() * 1000.0;
         self.for_version = Some(version);
     }
 
@@ -108,9 +104,6 @@ impl Suggest {
                     if resp.hovered() {
                         self.hovered = Some(s.node);
                     }
-                }
-                if self.for_version.is_some() {
-                    ui.label(RichText::new(format!("{:.2} ms", self.ms)).weak().small());
                 }
             });
         action

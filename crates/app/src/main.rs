@@ -189,6 +189,8 @@ mod native {
             options,
             Box::new(move |cc| {
                 theme::apply(&cc.egui_ctx);
+                #[cfg(windows)]
+                theme::dark_title_bar(cc);
                 let art = match &assets {
                     Some(dir) => Art::load_dir(&cc.egui_ctx, dir),
                     None => Art::empty(),
@@ -1169,10 +1171,15 @@ mod tests {
     use super::*;
 
     fn frame(app: &mut PlannerApp, ctx: &egui::Context, events: Vec<Ev>) {
+        frame_at(1600.0, app, ctx, events);
+    }
+
+    /// One frame in a window of the given width.
+    fn frame_at(width: f32, app: &mut PlannerApp, ctx: &egui::Context, events: Vec<Ev>) {
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 Pos2::ZERO,
-                egui::vec2(1600.0, 900.0),
+                egui::vec2(width, 900.0),
             )),
             events,
             ..Default::default()
@@ -1235,6 +1242,49 @@ mod tests {
         frame(&mut app, &ctx, vec![]);
         assert_eq!(app.view.hovered, Some(n));
         assert_eq!(app.tooltip_node(), Some(n));
+    }
+
+    /// The toolbar buttons above the side column react to the mouse, also in a narrow window
+    /// where the toolbar wraps onto a second row.
+    #[test]
+    fn toolbar_works_above_the_side_column() {
+        let width = 1200.0;
+        let tree = PassiveTree::build(tree_data::synthetic::generate(&Default::default()));
+        let mut app = PlannerApp::new(tree, Art::empty(), String::new(), 0.0);
+        let ctx = egui::Context::default();
+        app.stats.open = true;
+        app.settings.node_suggestions = true;
+        for _ in 0..3 {
+            frame_at(width, &mut app, &ctx, vec![]);
+        }
+        // Click along the toolbar; each button must open its panel. Close it again at once,
+        // so the layout stays the same for the rest of the scan.
+        let mut seen = [false; 3];
+        for y in (35..80).step_by(15) {
+            for x in (10..width as i32).step_by(40) {
+                let pos = pos2(x as f32, y as f32);
+                for pressed in [true, false] {
+                    let e = Ev::PointerButton {
+                        pos,
+                        button: PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    };
+                    frame_at(width, &mut app, &ctx, vec![Ev::PointerMoved(pos), e]);
+                }
+                let open = [
+                    &mut app.compare.open,
+                    &mut app.levelling.open,
+                    &mut app.settings.open,
+                ];
+                for (seen, open) in seen.iter_mut().zip(open) {
+                    *seen |= std::mem::take(open);
+                }
+                (app.stats.open, app.settings.node_suggestions) = (true, true);
+                frame_at(width, &mut app, &ctx, vec![]);
+            }
+        }
+        assert_eq!(seen, [true; 3], "Compare, Levelling, Settings");
     }
 
     /// Stats and Suggestions stack in one column, and each close button closes only its panel.

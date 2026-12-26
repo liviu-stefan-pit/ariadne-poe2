@@ -23,7 +23,7 @@ enum Scope {
 }
 
 pub struct Compare {
-    open: bool,
+    pub open: bool,
     code: String,
     target: Option<Allocation>,
     target_name: String,
@@ -98,12 +98,14 @@ impl Compare {
         egui::Window::new("Compare and respec")
             .open(&mut open)
             .default_width(340.0)
-            .default_pos([12.0, 90.0])
+            .constrain_to(crate::theme::below_toolbar(ctx))
             .show(ctx, |ui| {
                 ui.label(
-                    RichText::new("Current tree → target build. Red: refund, green: allocate.")
-                        .weak()
-                        .small(),
+                    RichText::new(
+                        "From the current tree to the target build. Red: refund, green: allocate.",
+                    )
+                    .weak()
+                    .small(),
                 );
                 ui.add(
                     egui::TextEdit::multiline(&mut self.code)
@@ -213,7 +215,7 @@ impl Compare {
                             for &n in list {
                                 let name = &tree.node(n).name;
                                 let name = if name.is_empty() { "(unnamed)" } else { name };
-                                if ui.link(name).clicked() {
+                                if ui.link(RichText::new(name).color(col)).clicked() {
                                     jump = Some(n);
                                 }
                             }

@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use tree_data::{NodeIdx, PassiveTree, Pos};
 
 /// Badges are only drawn at least this zoomed in (pixels per world unit).
-const MIN_ZOOM: f32 = 0.18;
+const MIN_ZOOM: f32 = 0.1;
 const ACCENT: Color32 = Color32::from_rgb(143, 227, 168);
 
 /// What the autosave keeps (see `session`). Nodes are GGG node ids.
@@ -236,11 +236,11 @@ impl Levelling {
                 let total = self.order.nodes(Track::Main).len();
                 if self.follow {
                     ui.horizontal(|ui| {
-                        if ui.button("◀").clicked() {
+                        if ui.button("Back").clicked() {
                             self.taken = self.taken.saturating_sub(1);
                         }
                         ui.label(format!("{} / {total} taken", self.taken));
-                        if ui.button("▶").clicked() {
+                        if ui.button("Next").clicked() {
                             self.taken = (self.taken + 1).min(total);
                         }
                     });
@@ -272,14 +272,18 @@ impl Levelling {
                 while let Some(&b) = self.order.breakpoints().get(mark).filter(|b| b.after == i) {
                     let mut lv = b.level;
                     ui.horizontal(|ui| {
-                        ui.colored_label(ACCENT, "⚑ by level");
+                        ui.colored_label(ACCENT, "by level");
                         if ui
                             .add(egui::DragValue::new(&mut lv).range(1..=100))
                             .changed()
                         {
                             level_edit = Some((mark, lv));
                         }
-                        if ui.small_button("✕").clicked() {
+                        if ui
+                            .small_button("x")
+                            .on_hover_text("Remove this level marker")
+                            .clicked()
+                        {
                             remove = Some(mark);
                         }
                     });

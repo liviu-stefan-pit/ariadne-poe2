@@ -64,6 +64,9 @@ pub fn matches_terms(hay: &str, terms: &[&str]) -> bool {
     terms.iter().all(|t| hay.contains(t))
 }
 
+/// Space kept free for "no matches" or "12 / 345" at the right end of the search box.
+const COUNT_WIDTH: i8 = 70;
+
 /// Search box state. `version` bumps whenever `results` changes.
 #[derive(Default)]
 pub struct Search {
@@ -104,8 +107,15 @@ impl Search {
         }
         ui.label("Search");
         let edit = egui::TextEdit::singleline(&mut self.query)
-            .hint_text("name or stat, e.g. cold crit")
-            .desired_width(220.0);
+            .hint_text("e.g. cold damage")
+            // Room on the right for the match count.
+            .margin(egui::Margin {
+                left: 10,
+                right: COUNT_WIDTH,
+                top: 4,
+                bottom: 4,
+            })
+            .desired_width(240.0);
         let resp = ui.add(edit);
         if std::mem::take(&mut self.want_focus) {
             resp.request_focus();
@@ -120,7 +130,8 @@ impl Search {
         }
         // Results are current unless the text changed this frame.
         let fresh = self.query == self.applied;
-        if resp.has_focus() {
+        // egui itself drops the focus on Enter and Esc, in the same frame.
+        if resp.has_focus() || resp.lost_focus() {
             let (enter, shift, down, up, esc) = ui.input(|i| {
                 (
                     i.key_pressed(Key::Enter),
@@ -133,6 +144,9 @@ impl Search {
             if esc {
                 self.query.clear();
                 resp.surrender_focus();
+            } else if enter {
+                // Stay in the box: the next Enter goes to the next match, Esc clears.
+                resp.request_focus();
             }
             let n = self.results.len();
             if fresh && n > 0 {
@@ -159,6 +173,7 @@ impl Search {
         if self.query != self.applied {
             cmds.push(Command::SetSearch(self.query.clone()));
         }
+        // Inside the box, so the toolbar does not shift when it appears.
         if self.is_active() {
             let n = self.results.len();
             let text = if n == 0 {
@@ -166,7 +181,13 @@ impl Search {
             } else {
                 format!("{} / {n}", self.cursor + 1)
             };
-            ui.label(text);
+            ui.painter().text(
+                resp.rect.right_center() - egui::vec2(8.0, 0.0),
+                egui::Align2::RIGHT_CENTER,
+                text,
+                egui::TextStyle::Small.resolve(ui.style()),
+                ui.visuals().weak_text_color(),
+            );
         }
     }
 }

@@ -1,0 +1,6 @@
+{
+  "_comment": "Copy these from Partner Center > your app > Product identity. The values below are placeholders for local builds; the Store rejects a package that still has them.",
+  "name": "AriadneContributors.Ariadne",
+  "publisher": "CN=AriadnePlaceholder",
+  "publisherDisplayName": "Ariadne contributors"
+}

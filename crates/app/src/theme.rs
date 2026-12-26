@@ -17,6 +17,13 @@ const TEXT_STRONG: Color32 = Color32::from_rgb(244, 246, 248);
 /// Same family as the search highlight, `view::Colors::SEARCH` (#8FE3A8).
 const ACCENT: Color32 = Color32::from_rgb(143, 227, 168);
 
+/// Floating windows stay in here: under the toolbar, also when it wraps onto a second row, so they
+/// never cover the button that closes them. Applies to remembered positions too.
+pub fn below_toolbar(ctx: &egui::Context) -> egui::Rect {
+    let r = ctx.content_rect();
+    r.with_min_y((r.top() + 90.0).min(r.bottom()))
+}
+
 pub fn apply(ctx: &egui::Context) {
     // Dark Windows title bar (winit maps this to DWM's immersive dark mode).
     ctx.send_viewport_cmd(ViewportCommand::SetTheme(SystemTheme::Dark));
@@ -73,4 +80,36 @@ pub fn apply(ctx: &egui::Context) {
         sp.window_margin = Margin::same(10);
         sp.interact_size.y = 24.0;
     });
+}
+
+/// Give the title bar the panel colour. `SetTheme` in [`apply`] alone is not enough: when Windows
+/// itself is in light mode, a settings change makes winit fall back to a light bar.
+#[cfg(windows)]
+pub fn dark_title_bar(cc: &eframe::CreationContext<'_>) {
+    use eframe::wgpu::rwh::{HasWindowHandle as _, RawWindowHandle};
+
+    #[link(name = "dwmapi")]
+    unsafe extern "system" {
+        fn DwmSetWindowAttribute(hwnd: isize, attr: u32, value: *const u32, size: u32) -> i32;
+    }
+    const USE_IMMERSIVE_DARK_MODE: u32 = 20;
+    const CAPTION_COLOR: u32 = 35;
+    const TEXT_COLOR: u32 = 36;
+
+    let Ok(handle) = cc.window_handle() else {
+        return;
+    };
+    let RawWindowHandle::Win32(h) = handle.as_raw() else {
+        return;
+    };
+    let colorref = |c: Color32| u32::from_le_bytes([c.r(), c.g(), c.b(), 0]);
+    for (attr, value) in [
+        (USE_IMMERSIVE_DARK_MODE, 1),
+        // Windows 11 only; Windows 10 refuses these two and keeps its own dark colours.
+        (CAPTION_COLOR, colorref(BG)),
+        (TEXT_COLOR, colorref(TEXT)),
+    ] {
+        // SAFETY: `h` is this app's live window, and `value` is a u32 of the size passed.
+        unsafe { DwmSetWindowAttribute(h.hwnd.get(), attr, &value, 4) };
+    }
 }
