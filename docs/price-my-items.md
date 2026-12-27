@@ -6,15 +6,11 @@ How to set this up on the PC that has Path of Exile 2, and what the AI agent the
 
 **Once:**
 
-1. Install Ariadne: run `Ariadne-Setup-<version>.exe` (0.2.0 or newer) from the
-   [Releases page](https://github.com/liviu-stefan-pit/ariadne-poe2/releases). Windows may warn that the file is unsigned:
-   click **More info**, then **Run anyway**. Keep **Let Claude Code control Ariadne** ticked.
-2. Install [Claude Code](https://claude.com/claude-code) and sign in. If you installed it after Ariadne, connect the two by
-   running this in PowerShell:
+1. Install [Claude Code](https://claude.com/claude-code) and sign in.
+2. Start it and send this. It builds and installs Ariadne from the source code (part 3):
 
-   ```powershell
-   claude mcp add --scope user ariadne -- "$env:LOCALAPPDATA\Programs\Ariadne\Ariadne.exe" --mcp
-   ```
+   > Set up Ariadne on this PC. Clone https://github.com/liviu-stefan-pit/ariadne-poe2 and follow
+   > docs/price-my-items.md, part 3.
 
 3. Install the [Claude in Chrome](https://chromewebstore.google.com/detail/fcoeoabgfenejglbffodgkkbkcdhcgfn) extension and
    sign in with the same Claude account.
@@ -29,7 +25,7 @@ How to set this up on the PC that has Path of Exile 2, and what the AI agent the
 4. Start a new Claude Code session and send this, with your league filled in:
 
    > Price my items in Ariadne. My league is ____. Follow
-   > https://github.com/liviu-stefan-pit/ariadne-poe2/blob/main/docs/price-my-items.md, part 2.
+   > docs/price-my-items.md, part 2, in https://github.com/liviu-stefan-pit/ariadne-poe2.
 
 The prices appear in the Sell tab. They are suggestions; you list the items in the game yourself.
 
@@ -38,8 +34,8 @@ The prices appear in the Sell tab. They are suggestions; you list the items in t
 **Goal:** every item in the Sell tab has a suggested price, the similar prices you found and an honest confidence.
 
 **Tools:** the `ariadne` MCP server (`get_sell_items`, `set_item_price`) and Claude in Chrome for the trade site. If
-`get_sell_items` is missing, Ariadne is older than 0.2.0 or was updated after this session started: ask the player to update
-it or to start a new session.
+`get_sell_items` is missing, Ariadne was built from code older than 27 December 2026, or it was installed after this session
+started: ask the player to update it (part 3) or to start a new session.
 
 1. Make sure you know the player's league. Prices differ between leagues; ask if it was not given.
 2. Call `get_sell_items` with `unpriced_only: true`. `text` is exactly what the game copied. With Ctrl+Alt+C it has a
@@ -74,3 +70,35 @@ it or to start a new session.
 **Not tested yet (27 December 2026):** copying from a running game and a full pricing run on the trade site. Item reading was
 checked on 32 real copied items. Start with 3 to 5 items. If an item is not added or is read wrongly, save its copied text
 and open an issue with it.
+
+## Part 3: set up or update from the source code (for the AI agent)
+
+Windows 10 or 11, PowerShell. Ask the player before installing programs; the Build Tools are several GB and show an
+administrator prompt that the player has to accept.
+
+1. Install what is missing (check first with `git --version`, `rustup --version`, `claude --version`):
+
+   ```powershell
+   winget install --id Git.Git -e
+   winget install --id Rustlang.Rustup -e
+   winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+   winget install --id JRSoftware.InnoSetup -e
+   ```
+
+   Open a new terminal afterwards, so the programs are found.
+2. Get the code: `git clone https://github.com/liviu-stefan-pit/ariadne-poe2`. To update later: `git pull`.
+3. In that folder, build the installer. The first build takes several minutes:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File tools/build-installer.ps1
+   ```
+
+4. Close any open Ariadne window, then run `dist\Ariadne-Setup-<version>.exe`. Keep **Let Claude Code control Ariadne** ticked.
+5. Check the connection with `claude mcp list`: it must show `ariadne`. If it does not:
+
+   ```powershell
+   claude mcp add --scope user ariadne -- "$env:LOCALAPPDATA\Programs\Ariadne\Ariadne.exe" --mcp
+   ```
+
+6. Open Ariadne. The first start downloads GGG's passive tree data (about 8 MB). The window must have a **Sell** tab.
+7. Tell the player to start a **new** Claude Code session for pricing: the current one does not have the Ariadne tools yet.
