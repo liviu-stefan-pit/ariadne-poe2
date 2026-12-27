@@ -1,11 +1,13 @@
 //! Build interop codecs for Ariadne. Pure library, no I/O beyond the strings/bytes handed in.
 //!
 //! * [`pob`]    – Path of Building PoE2 share codes (URL-safe base64 → zlib → XML), passive part parsed.
+//! * [`character`] – gear, jewels and skill gems from the same codes.
 //! * [`build_file`] – GGG's in-game Build Planner `.build` JSON ("Version 1 (Experimental)").
 //! * [`idmap`]  – string id (`strength89`) ↔ numeric hash (`skill`) mapping from GGG `data.json`.
 //! * [`tree_url`] – passive tree URL, version 6 (PoB style). Version 7: see the TODO there.
 
 pub mod build_file;
+pub mod character;
 pub mod idmap;
 pub mod pob;
 pub mod tree_url;

@@ -65,6 +65,7 @@ impl Compare {
             open,
             target,
             target_name: target_name.unwrap_or_default(),
+            rev: self.rev + 1,
             ..Self::default()
         };
     }

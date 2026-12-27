@@ -21,7 +21,7 @@ const ACCENT: Color32 = Color32::from_rgb(143, 227, 168);
 /// never cover the button that closes them. Applies to remembered positions too.
 pub fn below_toolbar(ctx: &egui::Context) -> egui::Rect {
     let r = ctx.content_rect();
-    r.with_min_y((r.top() + 90.0).min(r.bottom()))
+    r.with_min_y((r.top() + 124.0).min(r.bottom()))
 }
 
 pub fn apply(ctx: &egui::Context) {

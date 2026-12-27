@@ -41,6 +41,17 @@ launch, the download window shows an error with a Retry button.
 
 The exe is unsigned, so Windows SmartScreen may warn: click **More info → Run anyway**.
 
+## Your character: Gear and Skills tabs
+
+**Import character** (top right) reads a Path of Building 2 code or build link and shows the character's items, jewels and
+skill gems in the **Gear** and **Skills** tabs. Its passive tree opens in Compare, or replaces yours if you choose that.
+
+- From Path of Building 2: open *Import/Export Build*, sign in, import "Passive Tree and Jewels" and "Items and Skills",
+  then press *Generate* and *Copy*.
+- From poe.ninja: copy the Path of Building code on your character's page.
+
+The tabs are view only. There is no direct sign-in, because GGG is not accepting new apps for its API at the moment.
+
 ## Tree data
 
 Developers: the app reads GGG's official export from `data/upstream/poe2-skilltree-export` if present (not committed: it has no licence), else from the download cache above.

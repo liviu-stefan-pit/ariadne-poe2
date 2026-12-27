@@ -6,10 +6,12 @@
 
 use std::collections::HashSet;
 
+use build_codec::character::Character;
 use planner_core::Attribute;
 use tree_data::NodeIdx;
 
 use crate::PlannerApp;
+use crate::character::Tab;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
@@ -47,6 +49,12 @@ pub enum Command {
     FitView,
     /// Import a build: share code, PoB XML, `.build` JSON or tree URL text.
     Import(String),
+    /// Import a character (gear, skills, tree) from a Path of Building 2 code. Its tree becomes
+    /// the Compare target, or replaces the current one.
+    ImportCharacter {
+        text: String,
+        replace_tree: bool,
+    },
     /// Clear the tree back to the class start. One step can be undone with [`Command::UndoReset`].
     Reset,
     /// Bring back the build from before the last Reset.
@@ -65,6 +73,7 @@ impl Command {
                 | Command::Allocate(_)
                 | Command::Refund(_)
                 | Command::Import(_)
+                | Command::ImportCharacter { .. }
                 | Command::Reset
                 | Command::UndoReset
                 | Command::StartFresh
@@ -107,7 +116,7 @@ impl PlannerApp {
         let before: Option<HashSet<NodeIdx>> = cmd
             .changes_allocation()
             .then(|| self.alloc.iter().collect());
-        let is_import = matches!(cmd, Command::Import(_));
+        let is_import = matches!(cmd, Command::Import(_) | Command::ImportCharacter { .. });
         let clears_status = matches!(cmd, Command::Allocate(_) | Command::Refund(_));
         // Everything but the search text is part of the saved session.
         let persists = !matches!(cmd, Command::SetSearch(_));
@@ -120,6 +129,10 @@ impl PlannerApp {
                 | Command::Refund(_)
                 | Command::SetAttribute(..)
                 | Command::Import(_)
+                | Command::ImportCharacter {
+                    replace_tree: true,
+                    ..
+                }
         ) {
             self.reset_undo = None;
         }
@@ -204,12 +217,24 @@ impl PlannerApp {
             Command::SetSearch(q) => self.search.set_query(&self.tree, &self.search_index, &q),
             Command::SetTags { mask, hide } => self.focus.set_tags(mask, hide),
             Command::SetFadeSearch(on) => self.focus.set_fade_search(on),
-            Command::FocusNode(n) => self.view.focus(self.tree.node(n).pos),
-            Command::FitView => self.view.fit(),
+            Command::FocusNode(n) => {
+                self.tab = Tab::Tree;
+                self.view.focus(self.tree.node(n).pos);
+            }
+            Command::FitView => {
+                self.tab = Tab::Tree;
+                self.view.fit();
+            }
             Command::Import(text) => {
                 let (imp, report) = self.share.import(&self.tree, &self.alloc, &text)?;
                 out.message = report.summary();
                 self.apply_import(imp);
+            }
+            Command::ImportCharacter { text, replace_tree } => {
+                let r = self.import_character(&text, replace_tree);
+                self.character
+                    .imported(r.as_ref().map(|_| ()).map_err(Clone::clone));
+                out.message = r?;
             }
             Command::Reset => {
                 // Not when already empty: a second click must not wipe the undo.
@@ -233,6 +258,7 @@ impl PlannerApp {
                 self.stats.open = false;
                 self.levelling = Default::default();
                 self.compare = Default::default();
+                self.character = Default::default();
                 if let Some(&(class, _)) = self.classes.first() {
                     self.set_class(class);
                 }
@@ -240,6 +266,40 @@ impl PlannerApp {
             }
         }
         Ok(out)
+    }
+}
+
+impl PlannerApp {
+    fn import_character(&mut self, text: &str, replace_tree: bool) -> Result<String, String> {
+        let c = Character::from_pob(text).map_err(
+            |_| "This is not a Path of Building 2 code. Copy the whole code and try again.",
+        )?;
+        if c.is_empty() {
+            return Err(
+                "This code has no gear or skills in it. In Path of Building 2, import \
+                        \"Items and Skills\" first."
+                    .into(),
+            );
+        }
+        let tree =
+            crate::share::import_text(&self.tree, &self.alloc, None, Default::default(), text);
+        let mut message = String::new();
+        self.character.set(Some(c));
+        match tree {
+            Ok((imp, report)) => {
+                message = report.summary();
+                if replace_tree {
+                    self.apply_import(imp);
+                } else {
+                    let name = self.character.title().unwrap_or_default();
+                    self.compare.load(true, Some((imp.alloc, name)));
+                }
+            }
+            // The gear is still worth showing.
+            Err(e) => self.status = format!("The character's tree could not be read: {e}"),
+        }
+        self.tab = Tab::Gear;
+        Ok(message)
     }
 }
 
@@ -420,5 +480,39 @@ pub(crate) mod tests {
         let out = app.apply(Command::Import(code)).unwrap();
         assert!(out.added.contains(&n), "{out:?}");
         assert!(app.alloc.is_allocated(n));
+    }
+
+    #[test]
+    fn importing_a_character_keeps_the_plan_unless_asked() {
+        let mut app = app();
+        let n = neighbour(&app);
+        app.apply(Command::Allocate(n)).unwrap();
+        let text = r#"<PathOfBuilding2><Build className="Ranger" level="7"/><Skills><Skill enabled="true"><Gem nameSpec="Leap Slam" level="7"/></Skill></Skills><Tree><Spec classId="0" nodes=""/></Tree></PathOfBuilding2>"#;
+        let import = |replace_tree| Command::ImportCharacter {
+            text: text.into(),
+            replace_tree,
+        };
+        app.apply(import(false)).unwrap();
+        assert!(app.alloc.is_allocated(n), "the plan is untouched");
+        assert!(app.compare.target().is_some() && app.tab == Tab::Gear);
+
+        // Saved and restored with the session.
+        let json = crate::session::Session::capture(&app).to_json();
+        let mut other = self::app();
+        other.restore(&crate::session::Session::from_json(&json).unwrap());
+        assert_eq!(other.character.character, app.character.character);
+
+        app.apply(import(true)).unwrap();
+        assert!(!app.alloc.is_allocated(n));
+
+        let bad = Command::ImportCharacter {
+            text: "nonsense".into(),
+            replace_tree: true,
+        };
+        assert!(app.apply(bad).is_err());
+        assert!(
+            app.character.character.is_some(),
+            "a bad code changes nothing"
+        );
     }
 }

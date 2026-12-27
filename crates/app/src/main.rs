@@ -17,6 +17,7 @@
 mod agent;
 mod art;
 mod bench;
+mod character;
 mod command;
 mod compare;
 #[cfg(not(target_arch = "wasm32"))]
@@ -45,6 +46,7 @@ use view::{Backdrop, Event, Mark, TreeView};
 use web_time::Instant;
 
 use art::Art;
+use character::{CharacterView, Tab};
 use command::Command;
 use focus::Focus;
 use levelling::Levelling;
@@ -291,6 +293,8 @@ struct PlannerApp {
     bench: Option<bench::Bench>,
     status: String,
     share: share::Share,
+    tab: Tab,
+    character: CharacterView,
     autosave: session::Autosave,
     /// Class and build from before the last Reset (one-step undo).
     reset_undo: Option<(u32, Allocation)>,
@@ -367,6 +371,8 @@ impl PlannerApp {
             bench: bench::Bench::from_env(),
             status: String::new(),
             share: Default::default(),
+            tab: Tab::default(),
+            character: CharacterView::default(),
             autosave: Default::default(),
             reset_undo: None,
             drop_hint: None,
@@ -448,6 +454,30 @@ impl PlannerApp {
             self.frames.pop_front();
         }
         self.frames.len() as f32
+    }
+
+    /// The first row: which page is shown, and the imported character.
+    fn tab_bar(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            for (tab, name) in [
+                (Tab::Tree, "Tree"),
+                (Tab::Gear, "Gear"),
+                (Tab::Skills, "Skills"),
+            ] {
+                ui.selectable_value(&mut self.tab, tab, RichText::new(name).size(15.0));
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                self.character.import_button(ui);
+                if let Some(title) = self.character.title() {
+                    ui.label(title);
+                }
+                // The Tree tab shows messages in its own toolbar.
+                if self.tab != Tab::Tree && !self.status.is_empty() {
+                    let text = RichText::new(&self.status).color(Color32::LIGHT_RED);
+                    ui.add(egui::Label::new(text).truncate());
+                }
+            });
+        });
     }
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
@@ -913,23 +943,27 @@ impl eframe::App for PlannerApp {
         // Agent requests run before the UI is drawn, so this frame already shows their effect.
         #[cfg(not(target_arch = "wasm32"))]
         self.drain_agent(ctx);
-        egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
-        egui::Panel::top("search").show(ui, |ui| {
-            // Wraps to a second row in a narrow window, so buttons never overlap.
-            ui.horizontal_wrapped(|ui| {
-                self.search.ui(ui, &mut cmds);
-                ui.separator();
-                self.focus.ui(ui, &mut cmds);
-                self.stats.toggle(ui);
-                ui.toggle_value(&mut self.settings.node_suggestions, "Suggestions")
-                    .on_hover_text("Nodes that fit your build's themes");
-                ui.separator();
-                self.compare.toggle(ui);
-                self.levelling.toggle(ui);
-                self.settings.button(ui);
-                self.shortcuts.button(ui);
+        egui::Panel::top("tabs").show(ui, |ui| self.tab_bar(ui));
+        let on_tree = self.tab == Tab::Tree;
+        if on_tree {
+            egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
+            egui::Panel::top("search").show(ui, |ui| {
+                // Wraps to a second row in a narrow window, so buttons never overlap.
+                ui.horizontal_wrapped(|ui| {
+                    self.search.ui(ui, &mut cmds);
+                    ui.separator();
+                    self.focus.ui(ui, &mut cmds);
+                    self.stats.toggle(ui);
+                    ui.toggle_value(&mut self.settings.node_suggestions, "Suggestions")
+                        .on_hover_text("Nodes that fit your build's themes");
+                    ui.separator();
+                    self.compare.toggle(ui);
+                    self.levelling.toggle(ui);
+                    self.settings.button(ui);
+                    self.shortcuts.button(ui);
+                });
             });
-        });
+        }
         self.act_all(ctx, &mut cmds);
         #[cfg(not(target_arch = "wasm32"))]
         let action = self
@@ -948,13 +982,26 @@ impl eframe::App for PlannerApp {
             Some(settings::Action::SwitchToOther) => self.switch_to_other(),
             None => {}
         }
-        if !ctx.egui_wants_keyboard_input()
+        if on_tree
+            && !ctx.egui_wants_keyboard_input()
             && self.reset_undo.is_some()
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Z))
         {
             cmds.push(Command::UndoReset);
         }
         self.shortcuts.window(ctx);
+        if let Some(import) = self.character.import_window(ctx) {
+            cmds.push(Command::ImportCharacter {
+                text: import.text,
+                replace_tree: import.replace_tree,
+            });
+        }
+        if !on_tree {
+            self.act_all(ctx, &mut cmds);
+            self.autosave_tick(ctx);
+            egui::CentralPanel::default().show(ui, |ui| self.character.page(ui, self.tab));
+            return;
+        }
         if !ctx.egui_wants_keyboard_input()
             && ctx.input(|i| i.key_pressed(egui::Key::H) && !i.modifiers.any())
         {
@@ -1260,7 +1307,7 @@ mod tests {
         // Click along the toolbar; each button must open its panel. Close it again at once,
         // so the layout stays the same for the rest of the scan.
         let mut seen = [false; 3];
-        for y in (35..80).step_by(15) {
+        for y in (40..115).step_by(15) {
             for x in (10..width as i32).step_by(40) {
                 let pos = pos2(x as f32, y as f32);
                 for pressed in [true, false] {

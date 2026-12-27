@@ -1,9 +1,9 @@
 //! Path of Building PoE2 share codes: `base64url(zlib(xml))`.
 //!
-//! Only the passive-tree part of the XML is parsed (`<Tree><Spec …>`); the full XML is kept verbatim
-//! in [`PobBuild::xml`] so re-encoding is lossless. Element/attribute names follow the research notes
-//! (`Spec classId/ascendClassId/nodes`, `WeaponSet1..3 nodes`, `AttributeOverride strNodes/dexNodes/intNodes`);
-//! they have not been checked against a live PoB2 export beyond that.
+//! Only the passive-tree part of the XML is parsed here (`<Tree><Spec …>`; see [`crate::character`] for
+//! gear and gems); the full XML is kept verbatim in [`PobBuild::xml`] so re-encoding is lossless.
+//! Checked against saves written by PoB2 0.27: `Spec nodes` lists every node, including those that
+//! `WeaponSet1..3` then assign to a weapon set, and `AttributeOverride` sits inside `Overrides`.
 
 use crate::{Allocation, AttributeOverrides, Error, NodeHash, Result, b64};
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
@@ -28,7 +28,11 @@ pub struct PobSpec {
     pub tree_version: Option<String>,
     pub class_id: usize,
     pub ascend_class_id: usize,
+    /// GGG's ascendancy id ("Ranger3"). Preferred over `ascend_class_id`, which counts only
+    /// released ascendancies.
+    pub ascendancy_id: Option<String>,
     pub secondary_ascend_class_id: usize,
+    /// Nodes that count for every weapon set.
     pub nodes: Vec<NodeHash>,
     pub weapon_sets: [Vec<NodeHash>; 3],
     pub attributes: AttributeOverrides,
@@ -48,14 +52,19 @@ impl PobSpec {
     /// Serialise as a `<Spec>` element (for building a fresh PoB XML; existing XML is never rewritten).
     pub fn to_xml(&self) -> String {
         let list = |v: &[NodeHash]| v.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
+        let mut all = self.nodes.clone();
+        all.extend(self.weapon_sets.iter().flatten());
+        all.sort_unstable();
+        all.dedup();
         let mut s = format!(
-            "<Spec title=\"{}\" treeVersion=\"{}\" classId=\"{}\" ascendClassId=\"{}\" secondaryAscendClassId=\"{}\" nodes=\"{}\">",
+            "<Spec title=\"{}\" treeVersion=\"{}\" classId=\"{}\" ascendClassId=\"{}\" ascendancyInternalId=\"{}\" secondaryAscendClassId=\"{}\" nodes=\"{}\">",
             esc(self.title.as_deref().unwrap_or("Default")),
             esc(self.tree_version.as_deref().unwrap_or("")),
             self.class_id,
             self.ascend_class_id,
+            esc(self.ascendancy_id.as_deref().unwrap_or("")),
             self.secondary_ascend_class_id,
-            list(&self.nodes)
+            list(&all)
         );
         for (i, w) in self
             .weapon_sets
@@ -68,7 +77,7 @@ impl PobSpec {
         let a = &self.attributes;
         if !(a.strength.is_empty() && a.dexterity.is_empty() && a.intelligence.is_empty()) {
             s += &format!(
-                "<AttributeOverride strNodes=\"{}\" dexNodes=\"{}\" intNodes=\"{}\"/>",
+                "<Overrides><AttributeOverride strNodes=\"{}\" dexNodes=\"{}\" intNodes=\"{}\"/></Overrides>",
                 list(&a.strength),
                 list(&a.dexterity),
                 list(&a.intelligence)
@@ -164,11 +173,15 @@ fn parse_spec(s: &roxmltree::Node) -> Result<PobSpec> {
         tree_version: s.attribute("treeVersion").map(str::to_owned),
         class_id: num(s, "classId"),
         ascend_class_id: num(s, "ascendClassId"),
+        ascendancy_id: s
+            .attribute("ascendancyInternalId")
+            .filter(|a| !a.is_empty())
+            .map(str::to_owned),
         secondary_ascend_class_id: num(s, "secondaryAscendClassId"),
         nodes: ids(s.attribute("nodes"))?,
         ..Default::default()
     };
-    for c in s.children().filter(|c| c.is_element()) {
+    for c in s.descendants().filter(|c| c.is_element()) {
         match c.tag_name().name() {
             "URL" => spec.url = c.text().map(|t| t.trim().to_owned()),
             "AttributeOverride" => {
@@ -189,5 +202,7 @@ fn parse_spec(s: &roxmltree::Node) -> Result<PobSpec> {
             }
         }
     }
+    let sets = &spec.weapon_sets;
+    spec.nodes.retain(|n| !sets.iter().any(|s| s.contains(n)));
     Ok(spec)
 }

@@ -118,6 +118,7 @@ pub fn to_spec(tree: &PassiveTree, alloc: &Allocation, title: &str) -> PobSpec {
         tree_version: None,
         class_id,
         ascend_class_id,
+        ascendancy_id: alloc.ascendancy().map(str::to_owned),
         nodes: c.global,
         weapon_sets: c.weapon_sets,
         attributes: c.attributes,
@@ -320,7 +321,12 @@ fn pob_spec(
     b: &PobBuild,
 ) -> Result<(u32, Option<String>, Codec, Vec<String>), String> {
     let spec = b.active().ok_or("The build contains no passive tree.")?;
-    let (class, asc) = class_from_ids(tree, spec.class_id, spec.ascend_class_id);
+    let (class, by_index) = class_from_ids(tree, spec.class_id, spec.ascend_class_id);
+    let asc = spec
+        .ascendancy_id
+        .clone()
+        .filter(|a| tree.class_of_ascendancy(a) == Some(class))
+        .or(by_index);
     let mut notes = Vec::new();
     if spec.class_id >= tree.classes.len() {
         notes.push(format!("Unknown class id {}.", spec.class_id));
@@ -351,21 +357,61 @@ fn finish(
 }
 
 /// Map a share-site link to the URL serving the raw code. `None` = not a known share site.
+/// The download addresses are the ones Path of Building uses (`BuildSiteTools.lua`), and its
+/// `pob2://site/id` links (the "Open in Path of Building" buttons) work too.
 pub fn raw_url(link: &str) -> Option<String> {
-    let rest = link.trim().strip_prefix("https://")?;
-    let rest = rest.strip_prefix("www.").unwrap_or(rest);
-    let (host, path) = rest.split_once('/')?;
-    let path = path.split(['?', '#']).next()?.trim_end_matches('/');
-    let last = path.rsplit('/').next().filter(|s| !s.is_empty())?;
-    match host {
-        "pobb.in" => Some(format!("https://pobb.in/{last}/raw")),
-        "pob.codes" => Some(format!("https://pob.codes/raw/{last}")),
-        "poe.ninja" if path.contains("pob") => {
-            Some(format!("https://poe.ninja/poe2/pob/raw/{last}"))
-        }
-        "maxroll.gg" | "poe2db.tw" => Some(link.trim().to_owned()),
+    let link = link.trim();
+    let (site, id) = if let Some(rest) = link.strip_prefix("pob2://") {
+        let (site, id) = rest.split_once('/')?;
+        (site.to_ascii_lowercase(), id)
+    } else {
+        let rest = link.strip_prefix("https://")?;
+        let rest = rest.strip_prefix("www.").unwrap_or(rest);
+        let (host, path) = rest.split_once('/')?;
+        let path = path.split(['?', '#']).next()?.trim_end_matches('/');
+        let site = match host {
+            "pobb.in" => "pobbin",
+            "pob.codes" => "pobcodes",
+            "poe.ninja" | "poe2.ninja" if path.contains("pob/") => "poeninja",
+            "maxroll.gg" if path.contains("pob/") => "maxroll",
+            "poe2db.tw" if path.contains("pob/") => "poe2db",
+            _ => return None,
+        };
+        (site.to_owned(), path.rsplit('/').next()?)
+    };
+    if id.is_empty() {
+        return None;
+    }
+    match site.as_str() {
+        "pobbin" => Some(format!("https://pobb.in/pob/{id}")),
+        "pobcodes" => Some(format!("https://api.pob.codes/{id}/raw")),
+        "poeninja" => Some(format!("https://poe.ninja/poe2/pob/raw/{id}")),
+        "maxroll" => Some(format!("https://maxroll.gg/poe2/api/pob/{id}")),
+        "poe2db" => Some(format!("https://poe2db.tw/pob/{id}/raw")),
         _ => None,
     }
+}
+
+/// Download the code behind a share link in the background.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn fetch_link(link: &str) -> Result<Fetching, String> {
+    let url =
+        raw_url(link).ok_or("Unknown share site. Open the link, copy its code and paste that.")?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(fetch(&url));
+    });
+    Ok(rx)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn fetch_link(_link: &str) -> Result<Fetching, String> {
+    Err("Opening links is desktop only; paste the code instead.".into())
+}
+
+/// Pasted text that is a link rather than a code.
+pub(crate) fn is_link(text: &str) -> bool {
+    text.starts_with("http") || text.starts_with("pob2://")
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -385,7 +431,7 @@ pub(crate) fn fetch(url: &str) -> Result<String, String> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn default_build_dir() -> std::path::PathBuf {
+pub(crate) fn default_build_dir() -> std::path::PathBuf {
     dirs::document_dir()
         .unwrap_or_default()
         .join("My Games")
@@ -395,7 +441,7 @@ fn default_build_dir() -> std::path::PathBuf {
 
 // ---------------------------------------------------------------- UI
 
-type Fetching = std::sync::mpsc::Receiver<Result<String, String>>;
+pub(crate) type Fetching = std::sync::mpsc::Receiver<Result<String, String>>;
 
 pub struct Share {
     pub open: bool,
@@ -582,7 +628,7 @@ impl Share {
                 .clicked()
             {
                 let text = self.input.trim().to_owned();
-                if text.starts_with("http") {
+                if is_link(&text) {
                     self.start_fetch(&text);
                 } else {
                     result = Some(text);
@@ -609,29 +655,14 @@ impl Share {
         result
     }
 
-    #[cfg(target_arch = "wasm32")]
-    fn start_fetch(&mut self, _link: &str) {
-        self.say(
-            true,
-            "Opening links is desktop only; paste the code instead.",
-        );
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
     fn start_fetch(&mut self, link: &str) {
-        let Some(url) = raw_url(link) else {
-            self.say(
-                true,
-                "Unknown share site. Open the link, copy its code and paste that.",
-            );
-            return;
-        };
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(fetch(&url));
-        });
-        self.fetching = Some(rx);
-        self.say(false, "Fetching…");
+        match fetch_link(link) {
+            Ok(rx) => {
+                self.fetching = Some(rx);
+                self.say(false, "Fetching…");
+            }
+            Err(e) => self.say(true, e),
+        }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -821,14 +852,47 @@ mod tests {
 
     #[test]
     fn share_links() {
-        assert_eq!(
-            raw_url("https://pobb.in/abc/").as_deref(),
-            Some("https://pobb.in/abc/raw")
-        );
-        assert_eq!(
-            raw_url("https://pob.codes/xyz").as_deref(),
-            Some("https://pob.codes/raw/xyz")
-        );
+        for (link, raw) in [
+            ("https://pobb.in/abc/", "https://pobb.in/pob/abc"),
+            ("https://pob.codes/b/xyz", "https://api.pob.codes/xyz/raw"),
+            (
+                "https://poe.ninja/poe2/pob/1f",
+                "https://poe.ninja/poe2/pob/raw/1f",
+            ),
+            (
+                "https://maxroll.gg/poe2/pob/k1",
+                "https://maxroll.gg/poe2/api/pob/k1",
+            ),
+            ("https://poe2db.tw/pob/q", "https://poe2db.tw/pob/q/raw"),
+            (
+                "pob2://poeninja/overview/code?account=A-1&name=B",
+                "https://poe.ninja/poe2/pob/raw/overview/code?account=A-1&name=B",
+            ),
+        ] {
+            assert_eq!(raw_url(link).as_deref(), Some(raw));
+        }
         assert!(raw_url("https://evil.example/abc").is_none());
+        assert!(raw_url("https://poe.ninja/poe2/builds/x/character/a/b").is_none());
+    }
+
+    /// The shape PoB2 writes: released-only ascendancy index, weapon-set nodes also in `nodes`,
+    /// attribute choices inside `<Overrides>`.
+    #[test]
+    fn imports_a_genuine_pob2_spec() {
+        let Some((tree, _)) = real_tree() else { return };
+        let blank = Allocation::for_class(&tree, 0).unwrap();
+        let xml = r#"<PathOfBuilding2><Tree activeSpec="1"><Spec ascendClassId="2" ascendancyInternalId="Ranger3" classId="2" nodes="1140,1583,13828,15507,18882,21280,28268,29941,30047,48401,50459,61104,61312"><WeaponSet1 nodes="61104"/><Overrides><AttributeOverride dexNodes="1140" intNodes="" strNodes="15507,18882"/></Overrides></Spec></Tree></PathOfBuilding2>"#;
+        let (imp, report) =
+            import_text(&tree, &blank, None, WeaponSetScheme::default(), xml).unwrap();
+        assert!(
+            report.missing.is_empty() && report.unreachable == 0,
+            "{report:?}"
+        );
+        let a = &imp.alloc;
+        let at = |id| tree.idx_of(id).unwrap();
+        assert_eq!(a.ascendancy(), Some("Ranger3"));
+        assert!(!a.is_global(at(61104)));
+        assert_eq!(a.weapon_sets_of(at(61104)).collect::<Vec<_>>(), [1]);
+        assert_eq!(a.attribute(at(1140)), Some(Attribute::Dexterity));
     }
 }
