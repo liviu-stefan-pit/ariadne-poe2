@@ -15,6 +15,7 @@ pub enum Tab {
     Tree,
     Gear,
     Skills,
+    Sell,
 }
 
 /// What the import window asks the app to do.
@@ -61,10 +62,10 @@ const BODY_SLOTS: [&str; 9] = [
 ];
 
 const CELL: egui::Vec2 = egui::vec2(210.0, 64.0);
-const DIM: Color32 = Color32::from_rgb(140, 147, 158);
+pub const DIM: Color32 = Color32::from_rgb(140, 147, 158);
 const ERROR: Color32 = Color32::LIGHT_RED;
 
-fn rarity_color(r: Rarity) -> Color32 {
+pub fn rarity_color(r: Rarity) -> Color32 {
     match r {
         Rarity::Normal => Color32::from_rgb(214, 218, 224),
         Rarity::Magic => Color32::from_rgb(146, 146, 255),
@@ -172,13 +173,23 @@ impl CharacterView {
                 .desired_width(f32::INFINITY),
         );
         ui.label(RichText::new("Where to get the code").strong());
-        ui.label(
-            "• Path of Building 2: open Import/Export Build and sign in. Import \"Passive Tree and \
-             Jewels\" and \"Items and Skills\", then press Generate and Copy.",
+        ui.hyperlink_to(
+            "Path of Building 2 (free program, works for every character)",
+            "https://pathofbuilding.community/",
         );
         ui.label(
-            "• poe.ninja: open your character's page and copy its Path of Building code. Only \
-             characters listed there have a page.",
+            "1. Open Import/Export Build and press Authorize with Path of Exile.\n\
+             2. Choose your character. Press Passive Tree and Jewels, then Items and Skills.\n\
+             3. Press Generate, then Copy.",
+        );
+        ui.add_space(4.0);
+        ui.hyperlink_to(
+            "poe.ninja (nothing to install)",
+            "https://poe.ninja/poe2/builds",
+        );
+        ui.label(
+            "Open your character's page and copy its Path of Building code. Only characters \
+             listed there have a page.",
         );
         ui.separator();
         ui.label(RichText::new("The character's passive tree").strong());
@@ -387,7 +398,7 @@ fn cell(
     }
 }
 
-fn details(ui: &mut egui::Ui, item: &Item) {
+pub fn details(ui: &mut egui::Ui, item: &Item) {
     let line = |ui: &mut egui::Ui, text: RichText| {
         ui.add(egui::Label::new(text).wrap());
     };

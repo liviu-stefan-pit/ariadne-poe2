@@ -46,11 +46,21 @@ The exe is unsigned, so Windows SmartScreen may warn: click **More info → Run 
 **Import character** (top right) reads a Path of Building 2 code or build link and shows the character's items, jewels and
 skill gems in the **Gear** and **Skills** tabs. Its passive tree opens in Compare, or replaces yours if you choose that.
 
-- From Path of Building 2: open *Import/Export Build*, sign in, import "Passive Tree and Jewels" and "Items and Skills",
-  then press *Generate* and *Copy*.
+- From [Path of Building 2](https://pathofbuilding.community/) (a free program): open *Import/Export Build*, press
+  *Authorize with Path of Exile*, choose your character, press *Passive Tree and Jewels* and *Items and Skills*, then
+  *Generate* and *Copy*.
 - From poe.ninja: copy the Path of Building code on your character's page.
 
 The tabs are view only. There is no direct sign-in, because GGG is not accepting new apps for its API at the moment.
+
+## Prices for items you want to sell
+
+1. In the **Sell** tab press **Collect items**. In the game, point at each item and press **Ctrl+C** (Ctrl+Alt+C copies more
+   detail). Ariadne adds each one to the list.
+2. Ask an AI assistant connected to Ariadne, such as Claude Code: "price my items". It reads the list, looks up similar items
+   and fills in a suggested price, the prices it found and how sure it is.
+
+Ariadne looks up no prices itself and lists nothing for sale. English game client only; "Collect items" works on Windows.
 
 ## Tree data
 

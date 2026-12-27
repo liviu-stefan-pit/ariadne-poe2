@@ -12,6 +12,7 @@ use tree_data::NodeIdx;
 
 use crate::PlannerApp;
 use crate::character::Tab;
+use crate::sell::Price;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
@@ -55,6 +56,12 @@ pub enum Command {
         text: String,
         replace_tree: bool,
     },
+    /// Add an item to the sell list, from the text the game copies with Ctrl+C.
+    AddSellItem(String),
+    RemoveSellItem(u32),
+    ClearSellItems,
+    /// Propose a price for an item in the sell list.
+    SetSellPrice(u32, Price),
     /// Clear the tree back to the class start. One step can be undone with [`Command::UndoReset`].
     Reset,
     /// Bring back the build from before the last Reset.
@@ -117,7 +124,12 @@ impl PlannerApp {
             .changes_allocation()
             .then(|| self.alloc.iter().collect());
         let is_import = matches!(cmd, Command::Import(_) | Command::ImportCharacter { .. });
-        let clears_status = matches!(cmd, Command::Allocate(_) | Command::Refund(_));
+        // Only agents set prices, and they get the error as their answer.
+        let is_agent_only = matches!(cmd, Command::SetSellPrice(..));
+        let clears_status = matches!(
+            cmd,
+            Command::Allocate(_) | Command::Refund(_) | Command::AddSellItem(_)
+        );
         // Everything but the search text is part of the saved session.
         let persists = !matches!(cmd, Command::SetSearch(_));
         // Any build change after a Reset means the user moved on: no undo any more.
@@ -142,7 +154,7 @@ impl PlannerApp {
         }
         match &result {
             Ok(_) if clears_status => self.status.clear(),
-            Err(e) if !is_import => self.status.clone_from(e),
+            Err(e) if !is_import && !is_agent_only => self.status.clone_from(e),
             _ => {}
         }
         let mut out = result?;
@@ -236,6 +248,10 @@ impl PlannerApp {
                     .imported(r.as_ref().map(|_| ()).map_err(Clone::clone));
                 out.message = r?;
             }
+            Command::AddSellItem(text) => self.sell.add(&text)?,
+            Command::RemoveSellItem(id) => self.sell.remove(id)?,
+            Command::ClearSellItems => self.sell.clear(),
+            Command::SetSellPrice(id, price) => self.sell.set_price(id, price)?,
             Command::Reset => {
                 // Not when already empty: a second click must not wipe the undo.
                 if self.alloc.len() > 1 {
@@ -259,6 +275,7 @@ impl PlannerApp {
                 self.levelling = Default::default();
                 self.compare = Default::default();
                 self.character = Default::default();
+                self.sell = Default::default();
                 if let Some(&(class, _)) = self.classes.first() {
                     self.set_class(class);
                 }
@@ -480,6 +497,44 @@ pub(crate) mod tests {
         let out = app.apply(Command::Import(code)).unwrap();
         assert!(out.added.contains(&n), "{out:?}");
         assert!(app.alloc.is_allocated(n));
+    }
+
+    #[test]
+    fn sell_list_adds_prices_and_survives_a_restart() {
+        use crate::sell::{Confidence, Price};
+        let mut app = app();
+        let ring = |n: u32| {
+            Command::AddSellItem(format!(
+                "Item Class: Rings\r\nRarity: Magic\r\nRing {n}\r\n--------\r\nItem Level: {n}\r\n"
+            ))
+        };
+        for n in [1, 2, 2] {
+            app.apply(ring(n)).unwrap();
+        }
+        assert_eq!(app.sell.items().len(), 2, "the same item is added once");
+        assert!(
+            app.apply(Command::AddSellItem("my password".into()))
+                .is_err()
+        );
+
+        let price = Price {
+            suggested: "12 divine".into(),
+            similar: vec!["10 divine".into()],
+            confidence: Confidence::High,
+            note: String::new(),
+        };
+        let id = app.sell.items()[1].id;
+        app.apply(Command::SetSellPrice(id, price)).unwrap();
+
+        let json = crate::session::Session::capture(&app).to_json();
+        let mut other = self::app();
+        other.restore(&crate::session::Session::from_json(&json).unwrap());
+        assert_eq!(other.sell.items(), app.sell.items());
+
+        // A removed item's number is not given to the next one.
+        app.apply(Command::RemoveSellItem(id)).unwrap();
+        app.apply(ring(3)).unwrap();
+        assert!(app.sell.items().iter().all(|i| i.id != id));
     }
 
     #[test]

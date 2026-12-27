@@ -27,6 +27,7 @@ mod levelling;
 mod presets;
 mod rules;
 mod search;
+mod sell;
 mod session;
 mod settings;
 mod share;
@@ -295,6 +296,7 @@ struct PlannerApp {
     share: share::Share,
     tab: Tab,
     character: CharacterView,
+    sell: sell::Sell,
     autosave: session::Autosave,
     /// Class and build from before the last Reset (one-step undo).
     reset_undo: Option<(u32, Allocation)>,
@@ -373,6 +375,7 @@ impl PlannerApp {
             share: Default::default(),
             tab: Tab::default(),
             character: CharacterView::default(),
+            sell: Default::default(),
             autosave: Default::default(),
             reset_undo: None,
             drop_hint: None,
@@ -460,9 +463,10 @@ impl PlannerApp {
     fn tab_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             for (tab, name) in [
-                (Tab::Tree, "Tree"),
-                (Tab::Gear, "Gear"),
-                (Tab::Skills, "Skills"),
+                (Tab::Tree, "Tree".to_owned()),
+                (Tab::Gear, "Gear".to_owned()),
+                (Tab::Skills, "Skills".to_owned()),
+                (Tab::Sell, self.sell.tab_name()),
             ] {
                 ui.selectable_value(&mut self.tab, tab, RichText::new(name).size(15.0));
             }
@@ -943,6 +947,8 @@ impl eframe::App for PlannerApp {
         // Agent requests run before the UI is drawn, so this frame already shows their effect.
         #[cfg(not(target_arch = "wasm32"))]
         self.drain_agent(ctx);
+        self.sell.poll(&mut cmds);
+        self.act_all(ctx, &mut cmds);
         egui::Panel::top("tabs").show(ui, |ui| self.tab_bar(ui));
         let on_tree = self.tab == Tab::Tree;
         if on_tree {
@@ -997,9 +1003,12 @@ impl eframe::App for PlannerApp {
             });
         }
         if !on_tree {
+            egui::CentralPanel::default().show(ui, |ui| match self.tab {
+                Tab::Sell => self.sell.page(ui, &mut cmds),
+                tab => self.character.page(ui, tab),
+            });
             self.act_all(ctx, &mut cmds);
             self.autosave_tick(ctx);
-            egui::CentralPanel::default().show(ui, |ui| self.character.page(ui, self.tab));
             return;
         }
         if !ctx.egui_wants_keyboard_input()

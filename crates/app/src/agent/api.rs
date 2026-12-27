@@ -9,6 +9,7 @@ use tree_data::{NodeIdx, PassiveTree};
 
 use crate::command::{Command, Outcome};
 use crate::focus::TAGS;
+use crate::sell::{Confidence, Price};
 use crate::{PlannerApp, kind_name};
 
 // ---------------------------------------------------------------- tool arguments
@@ -127,6 +128,36 @@ pub struct StatsArg {
     pub filter: Option<String>,
 }
 
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
+pub struct SellListArg {
+    /// Only items without a price yet. Default false.
+    #[serde(default)]
+    pub unpriced_only: bool,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, schemars::JsonSchema)]
+pub enum ConfidenceArg {
+    High,
+    Medium,
+    Low,
+}
+
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
+pub struct PriceArg {
+    /// Item id from get_sell_items.
+    pub id: u32,
+    /// The proposed asking price, e.g. "12 divine".
+    pub suggested: String,
+    /// Asking prices of similar items you found, e.g. ["10 divine", "15 divine"].
+    #[serde(default)]
+    pub similar: Vec<String>,
+    /// High: several near-identical items. Low: few or no comparable items.
+    pub confidence: ConfidenceArg,
+    /// One or two sentences: what makes the item valuable, or why the price is uncertain.
+    #[serde(default)]
+    pub note: String,
+}
+
 // ---------------------------------------------------------------- requests
 
 /// One agent request, sent from the MCP thread to the UI thread.
@@ -155,6 +186,8 @@ pub enum Request {
     FitView,
     ImportBuild(ImportArg),
     ResetTree,
+    GetSellItems(SellListArg),
+    SetItemPrice(PriceArg),
 }
 
 /// Run a request on the app. `Err` is a message for the agent (shown as a tool error).
@@ -224,7 +257,34 @@ pub fn handle(app: &mut PlannerApp, req: Request) -> Result<Value, String> {
         Request::FitView => act(app, [Command::FitView]),
         Request::ImportBuild(a) => act(app, [Command::Import(a.code)]),
         Request::ResetTree => act(app, [Command::Reset]),
+        Request::GetSellItems(a) => Ok(sell_items(app, a.unpriced_only)),
+        Request::SetItemPrice(a) => {
+            let price = Price {
+                suggested: a.suggested,
+                similar: a.similar,
+                confidence: match a.confidence {
+                    ConfidenceArg::High => Confidence::High,
+                    ConfidenceArg::Medium => Confidence::Medium,
+                    ConfidenceArg::Low => Confidence::Low,
+                },
+                note: a.note,
+            };
+            app.apply(Command::SetSellPrice(a.id, price))?;
+            let left = app.sell.items().iter().filter(|i| i.price.is_none());
+            Ok(json!({ "ok": true, "unpriced_left": left.count() }))
+        }
     }
+}
+
+fn sell_items(app: &PlannerApp, unpriced_only: bool) -> Value {
+    let items: Vec<Value> = app
+        .sell
+        .items()
+        .iter()
+        .filter(|i| !unpriced_only || i.price.is_none())
+        .map(|i| json!({ "id": i.id, "name": i.item.name, "text": i.text, "price": i.price }))
+        .collect();
+    json!({ "items": items, "collecting": app.sell.collecting() })
 }
 
 /// Run commands; the reply is the short state after them plus what changed.

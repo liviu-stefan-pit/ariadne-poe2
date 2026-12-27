@@ -122,6 +122,21 @@ impl Server {
         self.run(Request::ExportBuildCode(a)).await
     }
 
+    #[tool(
+        description = "The items the player wants to sell (Sell tab): id, name, the full item text the game copied (modifiers, tiers, rolls) and the price proposed so far. The player fills this list with Ctrl+C in the game.",
+        annotations(read_only_hint = true)
+    )]
+    async fn get_sell_items(&self, Parameters(a): Parameters<SellListArg>) -> CallToolResult {
+        self.run(Request::GetSellItems(a)).await
+    }
+
+    #[tool(
+        description = "Show a proposed price for one item in the Sell tab. This only fills in the table; it lists nothing for sale."
+    )]
+    async fn set_item_price(&self, Parameters(a): Parameters<PriceArg>) -> CallToolResult {
+        self.run(Request::SetItemPrice(a)).await
+    }
+
     // ------------------------------------------------------------ build actions
 
     #[tool(

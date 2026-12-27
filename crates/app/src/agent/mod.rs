@@ -61,11 +61,20 @@ themes per point), export_build_code (Path of Building compatible code).
 import_build (code, XML, .build, tree URL or share link), reset_tree.
 - View: focus_node (move the camera), fit_view, set_search (highlight), set_tag_filter, \
 set_fade_search, hide_nodes, unhide_all, set_show_hidden.
-Every action returns the new short state (class, ascendancy, points) and the nodes added or \
+- Sell: get_sell_items (items the player copied from the game to sell), set_item_price \
+(show a proposed price for one).
+Every tree action returns the new short state (class, ascendancy, points) and the nodes added or \
 removed, so no extra read is needed.
 
 Typical flow: get_build, then search_nodes or get_node to find targets, allocate them, \
-get_stats to check the result, suggest_nodes for ideas.";
+get_stats to check the result, suggest_nodes for ideas.
+
+Pricing (\"price my items\"): get_sell_items with unpriced_only, then for each item look up \
+similar ones on the official trade site in the player's own browser, one search at a time and \
+at a human pace; never call the site's internal API. Search by the few modifiers that carry the \
+value, with minimums a little below the item's rolls, and ignore the cheapest outliers. Then \
+set_item_price. If you cannot browse, say so instead of guessing. The player lists the items \
+themselves.";
 
 /// A request waiting for the UI thread, and where its answer goes.
 pub struct Job {

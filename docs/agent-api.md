@@ -73,6 +73,8 @@ sentence saying what to do.
 | `list_classes` | Classes with their ascendancies |
 | `suggest_nodes` | Nodes that fit the build's themes per point (the Suggestions scorer) |
 | `export_build_code` | Path of Building compatible share code |
+| `get_sell_items` | The Sell tab: each item's id, name, full game text and proposed price; optionally only unpriced ones |
+| `set_item_price` | Show a proposed price, similar prices, confidence and a note for one item. Lists nothing for sale |
 | **Build** | |
 | `set_class` | Pick a class by name or index (clears the tree) |
 | `set_ascendancy` | Pick an ascendancy of the current class, or `none` |

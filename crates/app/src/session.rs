@@ -5,7 +5,7 @@
 //! the file, attribute choices, weapon sets), the levelling order with its markers and
 //! follow-along progress, the Compare target, the build "Undo reset" brings back, hidden nodes,
 //! hide rules, tag filter, show-hidden and search-fade, which panels are open and their order, the Share name
-//! and format, the imported character (gear and skills), and the camera. Window and panel sizes are kept by eframe in
+//! and format, the imported character (gear and skills), the sell list, and the camera. Window and panel sizes are kept by eframe in
 //! `session.window.ron`.
 //! Not saved on purpose: "Allow agent control" (security), the search text, and text typed
 //! into import boxes.
@@ -121,6 +121,9 @@ pub struct Session {
     /// The imported character shown in the Gear and Skills tabs.
     #[serde(default)]
     pub character: Option<build_codec::character::Character>,
+    /// The Sell tab.
+    #[serde(default)]
+    pub sell: Vec<crate::sell::SellItem>,
 }
 
 fn yes() -> bool {
@@ -282,6 +285,7 @@ impl Session {
                 zoom: app.view.zoom(),
             }),
             character: app.character.character.clone(),
+            sell: app.sell.items().to_vec(),
         }
     }
 
@@ -343,6 +347,7 @@ impl PlannerApp {
             None => skipped += 1,
         }
         self.character.set(s.character.clone());
+        self.sell.load(&s.sell);
         self.levelling.load(&self.tree, &self.alloc, &s.levelling);
         let target = s
             .compare
