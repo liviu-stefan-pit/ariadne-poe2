@@ -60,6 +60,7 @@ The tabs are view only. There is no direct sign-in, because GGG is not accepting
 2. Ask an AI assistant connected to Ariadne, such as Claude Code: "price my items". It reads the list, looks up similar items
    and fills in a suggested price, the prices it found and how sure it is.
 
+Set-up steps and the instructions for the agent are in [docs/price-my-items.md](docs/price-my-items.md).
 Ariadne looks up no prices itself and lists nothing for sale. English game client only; "Collect items" works on Windows.
 
 ## Tree data
